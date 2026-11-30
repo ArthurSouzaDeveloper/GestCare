@@ -7,9 +7,9 @@
 
 {% call morador_topo(paciente, 'ficha', foto_rosto, {'evolucoes': total_evolucoes, 'exames': total_exames, 'visitas': total_visitas}) %}
   <a href="{{ url_for('editar_paciente', paciente_id=paciente.id) }}" class="botao botao-secundario">
-    <svg class="ti" aria-hidden="true"><use href="#ti-edit"/></svg> Editar cadastro</a>
+    Editar cadastro</a>
   <button type="button" class="botao botao-primario" onclick="abrirModal('modal-medicamento')">
-    <svg class="ti" aria-hidden="true"><use href="#ti-plus"/></svg> Medicamento</button>
+    Medicamento</button>
 {% endcall %}
 
 <div class="ficha-grade">
@@ -27,9 +27,9 @@
 {# ── Medicamentos ─────────────────────────────────────── #}
 <section class="secao secao-lista" id="medicamentos" aria-labelledby="h-med">
   <div class="secao-cabecalho">
-    <h2 class="secao-titulo" id="h-med"><svg class="ti" aria-hidden="true"><use href="#ti-pill"/></svg> Medicamentos <span class="contador">{{ medicamentos|length }}</span></h2>
+    <h2 class="secao-titulo" id="h-med">Medicamentos <span class="contador">{{ medicamentos|length }}</span></h2>
     <button class="botao botao-secundario botao-pequeno" onclick="abrirModal('modal-medicamento')">
-      <svg class="ti" aria-hidden="true"><use href="#ti-plus"/></svg> Adicionar</button>
+      Adicionar</button>
   </div>
   {% if medicamentos %}
   <ul class="med-lista">
@@ -57,7 +57,7 @@
           {% for h in m.horarios %}<span class="horario-tag">{{ h[:5] }}</span>{% endfor %}
         </div>
         {% endif %}
-        {% if m.instrucoes %}<p class="med-instrucao"><svg class="ti" aria-hidden="true"><use href="#ti-info-circle"/></svg> {{ m.instrucoes }}</p>{% endif %}
+        {% if m.instrucoes %}<p class="med-instrucao">{{ m.instrucoes }}</p>{% endif %}
         {% if m.ultimas_doses %}
         <details class="med-historico">
           <summary>{% if m.doses_hoje %}{{ m.doses_hoje }} dose{{ 's' if m.doses_hoje != 1 }} registrada{{ 's' if m.doses_hoje != 1 }} hoje · {% endif %}Histórico</summary>
@@ -73,7 +73,7 @@
       </div>
       <div class="med-acoes">
         <form method="POST" action="{{ url_for('administrar_dose', medicamento_id=m.id) }}">
-          <button type="submit" class="botao botao-secundario botao-pequeno"><svg class="ti" aria-hidden="true"><use href="#ti-check"/></svg> Registrar dose</button>
+          <button type="submit" class="botao botao-secundario botao-pequeno">Registrar dose</button>
         </form>
         <form method="POST" action="{{ url_for('excluir_medicamento', medicamento_id=m.id) }}"
               onsubmit="return confirm('Remover este medicamento?');">
@@ -92,9 +92,9 @@
 {# ── Condições ─────────────────────────────────────────── #}
 <section class="secao secao-lista" id="condicoes" aria-labelledby="h-cond">
   <div class="secao-cabecalho">
-    <h2 class="secao-titulo" id="h-cond"><svg class="ti" aria-hidden="true"><use href="#ti-heartbeat"/></svg> Condições e doenças</h2>
+    <h2 class="secao-titulo" id="h-cond">Condições e doenças</h2>
     <button class="botao botao-secundario botao-pequeno" onclick="abrirModal('modal-condicao')">
-      <svg class="ti" aria-hidden="true"><use href="#ti-plus"/></svg> Adicionar</button>
+      Adicionar</button>
   </div>
   {% if condicoes %}
   <ul class="med-lista">
@@ -125,9 +125,9 @@
 {# ── Alimentação ───────────────────────────────────────── #}
 <section class="secao" id="alimentacao" aria-labelledby="h-ali">
   <div class="secao-cabecalho">
-    <h2 class="secao-titulo" id="h-ali"><svg class="ti" aria-hidden="true"><use href="#ti-salad"/></svg> Comorbidades e alimentação</h2>
+    <h2 class="secao-titulo" id="h-ali">Comorbidades e alimentação</h2>
     <button class="botao botao-secundario botao-pequeno" onclick="abrirModal('modal-dieta')">
-      {% if dieta %}<svg class="ti" aria-hidden="true"><use href="#ti-edit"/></svg> Editar{% else %}<svg class="ti" aria-hidden="true"><use href="#ti-plus"/></svg> Preencher{% endif %}</button>
+      {% if dieta %}Editar{% else %}Preencher{% endif %}</button>
   </div>
   {% if dieta %}
     <div class="grade-2">
@@ -176,9 +176,9 @@
 {# ── Ficha psicológica ─────────────────────────────────── #}
 <section class="secao" id="psicologico" aria-labelledby="h-psi">
   <div class="secao-cabecalho">
-    <h2 class="secao-titulo" id="h-psi"><svg class="ti" aria-hidden="true"><use href="#ti-brain"/></svg> Ficha psicológica</h2>
+    <h2 class="secao-titulo" id="h-psi">Ficha psicológica</h2>
     <button class="botao botao-secundario botao-pequeno" onclick="abrirModal('modal-psicologico')">
-      {% if ficha_psico %}<svg class="ti" aria-hidden="true"><use href="#ti-edit"/></svg> Editar{% else %}<svg class="ti" aria-hidden="true"><use href="#ti-plus"/></svg> Preencher{% endif %}</button>
+      {% if ficha_psico %}Editar{% else %}Preencher{% endif %}</button>
   </div>
   {% if ficha_psico %}
     <div class="grade-2">
@@ -224,9 +224,9 @@
 {# ── Profissionais consultados ─────────────────────────── #}
 <section class="secao secao-lista" id="profissionais" aria-labelledby="h-prof">
   <div class="secao-cabecalho">
-    <h2 class="secao-titulo" id="h-prof"><svg class="ti" aria-hidden="true"><use href="#ti-stethoscope"/></svg> Profissionais consultados</h2>
+    <h2 class="secao-titulo" id="h-prof">Profissionais consultados</h2>
     <button class="botao botao-secundario botao-pequeno" onclick="abrirModal('modal-profissional')">
-      <svg class="ti" aria-hidden="true"><use href="#ti-plus"/></svg> Adicionar</button>
+      Adicionar</button>
   </div>
   {% if profissionais %}
   <ul class="med-lista">
@@ -276,7 +276,7 @@
 
   {% if paciente.contato_emergencia_nome or paciente.contato_emergencia_telefone %}
   <section class="secao" aria-labelledby="h-emerg">
-    <div class="secao-cabecalho"><h2 class="secao-titulo" id="h-emerg"><svg class="ti" aria-hidden="true"><use href="#ti-phone"/></svg> Contato de emergência</h2></div>
+    <div class="secao-cabecalho"><h2 class="secao-titulo" id="h-emerg">Contato de emergência</h2></div>
     <p class="ficha-contato-nome">{{ paciente.contato_emergencia_nome or '—' }}
       {% if paciente.contato_emergencia_parentesco %}<span class="txt-meta">· {{ paciente.contato_emergencia_parentesco }}</span>{% endif %}</p>
     {% if paciente.contato_emergencia_telefone %}
@@ -294,10 +294,10 @@
 
 <section class="secao" id="identidade">
   <div class="secao-cabecalho">
-    <h2 class="secao-titulo"><svg class="ti" aria-hidden="true"><use href="#ti-id"/></svg> Documentos e verificação</h2>
+    <h2 class="secao-titulo">Documentos e verificação</h2>
     {% if eh_admin %}
     <a href="{{ url_for('repositorio', novo_tipo='paciente', novo_id=paciente.id) }}#nova"
-       class="botao botao-secundario botao-pequeno"><svg class="ti" aria-hidden="true"><use href="#ti-upload"/></svg> Enviar fotos</a>
+       class="botao botao-secundario botao-pequeno">Enviar fotos</a>
     {% endif %}
   </div>
 
@@ -364,7 +364,7 @@
 
   <form method="POST" action="{{ url_for('excluir_paciente', paciente_id=paciente.id) }}" class="ficha-remover"
         onsubmit="return confirm('Remover este paciente? Todos os dados serão apagados.');">
-    <button type="submit" class="botao botao-fantasma botao-pequeno txt-risco"><svg class="ti" aria-hidden="true"><use href="#ti-trash"/></svg> Remover paciente</button>
+    <button type="submit" class="botao botao-fantasma botao-pequeno txt-risco">Remover paciente</button>
   </form>
 </aside>
 </div>{# /ficha-grade #}
@@ -465,7 +465,7 @@
         <label class="form-label" style="display:flex;align-items:center;gap:.5rem;cursor:pointer">
           <input type="checkbox" name="eh_antibiotico" value="1"
                  onchange="document.getElementById('campo-fim-tratamento').style.display = this.checked ? 'block' : 'none'">
-          <svg class="ti" aria-hidden="true"><use href="#ti-pill"/></svg> Este medicamento é um antibiótico
+          Este medicamento é um antibiótico
         </label>
       </div>
       <div class="form-grupo" id="campo-fim-tratamento" hidden>
@@ -486,7 +486,7 @@
   <div class="modal-conteudo">
     <div class="modal-alca"></div>
     <div class="modal-cabecalho">
-      <h3 class="modal-titulo"><svg class="ti" aria-hidden="true"><use href="#ti-brain"/></svg> Ficha Psicológica</h3>
+      <h3 class="modal-titulo">Ficha Psicológica</h3>
       <button class="modal-fechar" onclick="fecharModal('modal-psicologico')" type="button">×</button>
     </div>
     <form method="POST" action="{{ url_for('salvar_psicologico', paciente_id=paciente.id) }}">
@@ -529,7 +529,7 @@
   <div class="modal-conteudo">
     <div class="modal-alca"></div>
     <div class="modal-cabecalho">
-      <h3 class="modal-titulo"><svg class="ti" aria-hidden="true"><use href="#ti-stethoscope"/></svg> Profissional Consultado</h3>
+      <h3 class="modal-titulo">Profissional Consultado</h3>
       <button class="modal-fechar" onclick="fecharModal('modal-profissional')" type="button">×</button>
     </div>
     <form method="POST" action="{{ url_for('novo_profissional', paciente_id=paciente.id) }}">
@@ -566,7 +566,7 @@
   <div class="modal-conteudo">
     <div class="modal-alca"></div>
     <div class="modal-cabecalho">
-      <h3 class="modal-titulo"><svg class="ti" aria-hidden="true"><use href="#ti-salad"/></svg> Comorbidades e Alimentação</h3>
+      <h3 class="modal-titulo">Comorbidades e Alimentação</h3>
       <button class="modal-fechar" onclick="fecharModal('modal-dieta')" type="button">×</button>
     </div>
     <form method="POST" action="{{ url_for('salvar_dieta', paciente_id=paciente.id) }}">

@@ -13,10 +13,10 @@
   </div>
   <div class="pagina-acoes">
     <a href="{{ url_for('agenda_diaria') }}" class="botao botao-secundario">
-      <svg class="ti" aria-hidden="true"><use href="#ti-calendar"/></svg> Agenda do dia
+      Agenda do dia
     </a>
     <a href="{{ url_for('novo_paciente') }}" class="botao botao-primario">
-      <svg class="ti" aria-hidden="true"><use href="#ti-user-plus"/></svg> Cadastrar paciente
+      Cadastrar paciente
     </a>
   </div>
 </div>
@@ -96,7 +96,7 @@
                 <input type="hidden" name="horario_previsto" value="{{ hoje_iso }}T{{ a.horario }}:00">
                 <button type="submit" class="botao botao-secundario botao-pequeno"
                         aria-label="Registrar dose de {{ a.medicamento }} das {{ a.horario }} para {{ a.paciente }}">
-                  <svg class="ti" aria-hidden="true"><use href="#ti-check"/></svg> Registrar
+                  Registrar
                 </button>
               </form>
             </span>

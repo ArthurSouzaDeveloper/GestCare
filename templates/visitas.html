@@ -5,7 +5,7 @@
 {% from 'partials/_paciente_topo.html' import morador_topo %}
 {% call morador_topo(paciente, 'visitas') %}
   <button type="button" class="botao botao-primario" onclick="abrirModal('modal-visita')">
-    <svg class="ti" aria-hidden="true"><use href="#ti-plus"/></svg> Registrar visita</button>
+    Registrar visita</button>
 {% endcall %}
 
 {% if visitas %}
@@ -37,7 +37,7 @@
     <h2 class="vazio-titulo">Nenhuma visita registrada</h2>
     <p class="vazio-texto">Registre as visitas dos familiares ao paciente.</p>
     <button class="botao botao-primario" onclick="abrirModal('modal-visita')">
-      <svg class="ti" aria-hidden="true"><use href="#ti-plus"/></svg> Registrar a primeira visita
+      Registrar a primeira visita
     </button>
   </div>
 {% endif %}

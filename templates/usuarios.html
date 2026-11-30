@@ -13,7 +13,7 @@
       {% endif %}
     </p>
   </div>
-  <a href="{{ url_for('novo_usuario') }}" class="botao botao-primario"><svg class="ti" aria-hidden="true"><use href="#ti-user-plus"/></svg> Convidar usuário</a>
+  <a href="{{ url_for('novo_usuario') }}" class="botao botao-primario">Convidar usuário</a>
 </div>
 
 <nav class="abas-usuarios" aria-label="Filtrar usuários">
@@ -21,7 +21,7 @@
      {% if not ver_excluidos %}aria-current="page"{% endif %}>Ativos e inativos</a>
   <a href="{{ url_for('listar_usuarios', ver='excluidos') }}" class="aba-usuarios {{ 'ativa' if ver_excluidos else '' }}"
      {% if ver_excluidos %}aria-current="page"{% endif %}>
-    <svg class="ti" aria-hidden="true"><use href="#ti-trash"/></svg> Excluídos{% if total_excluidos %} <span class="aba-contador">{{ total_excluidos }}</span>{% endif %}
+    Excluídos{% if total_excluidos %} <span class="aba-contador">{{ total_excluidos }}</span>{% endif %}
   </a>
 </nav>
 
@@ -71,7 +71,7 @@
           <form method="POST" action="{{ url_for('restaurar_usuario', usuario_id=u.id) }}"
                 onsubmit="return confirm('Restaurar {{ u.nome }}? A conta volta ativa, com o mesmo e-mail e senha.')">
             <button type="submit" class="botao botao-primario botao-acao-principal botao-pequeno" aria-label="Restaurar {{ u.nome }}">
-              <svg class="ti" aria-hidden="true"><use href="#ti-restore"/></svg> Restaurar
+              Restaurar
             </button>
           </form>
           <form method="POST" action="{{ url_for('apagar_usuario_definitivo', usuario_id=u.id) }}"
@@ -84,12 +84,12 @@
         {% elif u.id == session.get('usuario_id') %}
           <a href="{{ url_for('meu_perfil') }}" class="botao botao-primario botao-acao-principal botao-pequeno"
              aria-label="Editar meus dados">
-            <svg class="ti" aria-hidden="true"><use href="#ti-edit"/></svg> Editar
+            Editar
           </a>
         {% else %}
           <a href="{{ url_for('editar_usuario', usuario_id=u.id) }}" class="botao botao-primario botao-acao-principal botao-pequeno"
              aria-label="Editar {{ u.nome }}">
-            <svg class="ti" aria-hidden="true"><use href="#ti-edit"/></svg> Editar
+            Editar
           </a>
           <form method="POST" action="{{ url_for('toggle_usuario', usuario_id=u.id) }}"
                 onsubmit="return confirm('{{ 'Desativar' if u.ativo else 'Ativar' }} {{ u.nome }}?')">
