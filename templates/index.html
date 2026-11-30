@@ -48,47 +48,25 @@
     {% if total_casa %}
     <p class="subtitulo">
       {{ total_casa }} morador{{ 'es' if total_casa != 1 }}
-      em {{ session.get('casa_nome', 'cuidado') }}
+      em {{ session.get('casa_nome', 'cuidado') }} · {{ agenda_hoje_total }} doses programadas por dia · {{ equipe_ativa_total }} na equipe
     </p>
     {% endif %}
   </div>
   {% if total_casa %}
   <div class="pagina-acoes">
-    <a href="{{ url_for('novo_paciente') }}" class="botao botao-primario">
-      <svg class="ti" aria-hidden="true"><use href="#ti-user-plus"/></svg> Cadastrar paciente
-    </a>
     <a href="{{ url_for('agenda_diaria') }}" class="botao botao-secundario">
-      <svg class="ti" aria-hidden="true"><use href="#ti-calendar"/></svg> Agenda do dia
+      Agenda do dia
+    </a>
+    <a href="{{ url_for('novo_paciente') }}" class="botao botao-primario">
+      Cadastrar paciente
     </a>
   </div>
   {% endif %}
 </div>
 
-<div class="stats-grid">
-  <div class="stat-card">
-    <div class="stat-card-icone"><svg class="ti" aria-hidden="true"><use href="#ti-users"/></svg></div>
-    <div class="stat-card-label">Pacientes</div>
-    <div class="stat-card-numero">{{ total_casa }}</div>
-  </div>
-  <div class="stat-card">
-    <div class="stat-card-icone"><svg class="ti" aria-hidden="true"><use href="#ti-pill"/></svg></div>
-    <div class="stat-card-label">Doses hoje</div>
-    <div class="stat-card-numero">{{ agenda_hoje_total }}</div>
-  </div>
-  <div class="stat-card">
-    <div class="stat-card-icone"><svg class="ti" aria-hidden="true"><use href="#ti-user-cog"/></svg></div>
-    <div class="stat-card-label">Equipe ativa</div>
-    <div class="stat-card-numero">{{ equipe_ativa_total }}</div>
-  </div>
-  <div class="stat-card {{ 'stat-alerta' if alertas_antibiotico }}">
-    <div class="stat-card-icone"><svg class="ti" aria-hidden="true"><use href="#ti-urgent"/></svg></div>
-    <div class="stat-card-label">Antibióticos em fim de ciclo</div>
-    <div class="stat-card-numero">{{ alertas_antibiotico|length }}</div>
-  </div>
-</div>
-
 {% if total_casa %}
-<form method="get" action="{{ url_for('index') }}" id="form-filtros" role="search">
+<section class="painel" aria-label="Lista de pacientes">
+<form method="get" action="{{ url_for('index') }}" id="form-filtros" role="search" class="ferramentas">
   <div class="busca-wrap">
     <span class="busca-icone"><svg class="ti" aria-hidden="true"><use href="#ti-search"/></svg></span>
     <label class="so-leitor-tela" for="busca">Buscar paciente por nome</label>
@@ -100,23 +78,31 @@
     <div class="filtro-grupo">
       <label class="filtro-label" for="filtro-quarto">Quarto</label>
       <select class="filtro-select {{ 'ativo' if filtros.quarto }}" id="filtro-quarto" name="quarto">
-        <option value="">Todos</option>
+        <option value="">Todos os quartos</option>
         {% for q in quartos_lista %}<option value="{{ q }}" {{ 'selected' if q|lower == filtros.quarto|lower }}>Quarto {{ q }}</option>{% endfor %}
       </select>
     </div>
     <div class="filtro-grupo">
       <label class="filtro-label" for="filtro-condicao">Condição</label>
       <select class="filtro-select {{ 'ativo' if filtros.condicao }}" id="filtro-condicao" name="condicao">
-        <option value="">Todas</option>
+        <option value="">Todas as condições</option>
         {% for c in condicoes_lista %}<option value="{{ c }}" {{ 'selected' if c|lower == filtros.condicao|lower }}>{{ c }}</option>{% endfor %}
       </select>
     </div>
     <div class="filtro-grupo">
       <label class="filtro-label" for="filtro-idade">Idade</label>
       <select class="filtro-select {{ 'ativo' if filtros.idade }}" id="filtro-idade" name="idade">
-        <option value="">Todas</option>
+        <option value="">Todas as idades</option>
         {% for valor, rotulo in [('0-69', 'Até 69 anos'), ('70-79', '70 a 79 anos'), ('80-89', '80 a 89 anos'), ('90-200', '90 anos ou mais')] %}
         <option value="{{ valor }}" {{ 'selected' if filtros.idade == valor }}>{{ rotulo }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="filtro-grupo">
+      <label class="filtro-label" for="filtro-ordem">Ordenar por</label>
+      <select class="filtro-select" id="filtro-ordem" name="ordem">
+        {% for chave, (rotulo, _sql) in ordens.items() %}
+        <option value="{{ chave }}" {{ 'selected' if ordem == chave }}>Ordenar: {{ rotulo }}</option>
         {% endfor %}
       </select>
     </div>
@@ -124,72 +110,90 @@
   <noscript><button type="submit" class="botao botao-secundario">Filtrar</button></noscript>
 </form>
 
-<div class="fileira-entre esp-y-4">
-  <p class="filtro-resumo" id="filtro-resumo" role="status" aria-live="polite">
-    {% if filtros_ativos %}{{ total }} de {{ total_casa }} paciente{{ 's' if total_casa != 1 }}{% elif paginas > 1 %}{{ total }} pacientes · página {{ pagina }} de {{ paginas }}{% endif %}
-  </p>
-  {% if filtros_ativos %}
+{% set base = dict(filtros_ativos, **({'ordem': ordem} if ordem != 'nome' else {})) %}
+
+{% if filtros_ativos %}
+<div class="fileira-entre painel-rodape">
+  <p class="filtro-resumo" id="filtro-resumo" role="status" aria-live="polite">{{ total }} de {{ total_casa }} paciente{{ 's' if total_casa != 1 }}</p>
   <a class="filtro-limpar" href="{{ url_for('index') }}">
-    <svg class="ti" aria-hidden="true"><use href="#ti-filter-off"/></svg> Limpar filtros
+    Limpar filtros
   </a>
-  {% endif %}
 </div>
+{% endif %}
 
 {% if pacientes %}
-  <div class="grid-pacientes" id="lista-pacientes">
+  {% macro th_ordem(chave, rotulo, classe='') %}
+    <th scope="col" class="{{ classe }}"><a class="th-ordem" href="{{ url_for('index', **dict(filtros_ativos, ordem=chave)) }}"
+       {% if ordem == chave %}aria-current="true"{% endif %}>{{ rotulo }}<svg class="ti" aria-hidden="true"><use href="#ti-arrows-sort"/></svg></a></th>
+  {% endmacro %}
+  <div class="tabela-wrap">
+  <table class="tabela tabela-responsiva" id="lista-pacientes">
+    <thead>
+      <tr>
+        {{ th_ordem('nome', 'Morador') }}
+        {{ th_ordem('idade', 'Idade') }}
+        {{ th_ordem('quarto', 'Quarto') }}
+        <th scope="col" class="num">Condições</th>
+        <th scope="col" class="num">Medicamentos</th>
+        {{ th_ordem('recentes', 'Admissão') }}
+        <th scope="col" class="col-acao"><span class="so-leitor-tela">Abrir</span></th>
+      </tr>
+    </thead>
+    <tbody>
     {% for p in pacientes %}
-    <a href="{{ url_for('detalhe_paciente', paciente_id=p.id) }}" class="card-paciente">
-      <div class="card-avatar">{{ p.nome[0]|upper }}</div>
-      <div class="card-corpo">
-        <div class="card-paciente-nome">{{ p.nome }}</div>
-        <div class="card-info">
-          {% if p.quarto %}Quarto {{ p.quarto }}{% endif %}
-          {% if p.idade %}{% if p.quarto %} · {% endif %}{{ p.idade }} anos{% endif %}
-          {% if p.sexo %} · {{ p.sexo }}{% endif %}
-        </div>
-        <div class="card-estatisticas">
-          <div class="stat">
-            <span class="stat-numero">{{ p.total_condicoes }}</span>&nbsp;condições
-          </div>
-          <div class="stat">
-            <span class="stat-numero">{{ p.total_medicamentos }}</span>&nbsp;medicamentos
-          </div>
-        </div>
-      </div>
-      <span class="card-seta" aria-hidden="true">
-        <svg class="ti"><use href="#ti-chevron-right"/></svg>
-      </span>
-    </a>
+      <tr class="clicavel">
+        <td class="cel-principal">
+          <span class="pessoa">
+            <span class="pessoa-avatar" aria-hidden="true">{{ p.nome[0]|upper }}</span>
+            <span class="pessoa-texto">
+              <a href="{{ url_for('detalhe_paciente', paciente_id=p.id) }}" class="tabela-link pessoa-nome card-paciente-nome">{{ p.nome }}</a>
+              <span class="pessoa-sub">{{ p.sexo or '' }}</span>
+            </span>
+          </span>
+        </td>
+        <td class="cel-meta"><span class="card-info">{% if p.idade %}{{ p.idade }} anos{% endif %}{% if p.quarto %}<span class="so-mobile-inline"> · </span><span class="so-mobile-inline">Quarto {{ p.quarto }}</span>{% endif %}</span></td>
+        <td class="cel-esconde">{{ p.quarto or '—' }}</td>
+        <td class="num cel-esconde">{{ p.total_condicoes }}</td>
+        <td class="num cel-esconde">{{ p.total_medicamentos }}</td>
+        <td class="cel-esconde suave num">{{ (p.data_cadastro or '')[:10] | data_br }}</td>
+        <td class="col-acao cel-lado"><svg class="ti suave" aria-hidden="true"><use href="#ti-chevron-right"/></svg></td>
+      </tr>
     {% endfor %}
+    </tbody>
+  </table>
   </div>
 
-  {% if paginas > 1 %}
-  {% set base = filtros_ativos %}
   <nav class="paginacao" aria-label="Páginas de pacientes">
+    <span class="paginacao-info">
+      {% if paginas > 1 %}Página {{ pagina }} de {{ paginas }} · {% endif %}{{ total }} paciente{{ 's' if total != 1 }}
+    </span>
+    {% if paginas > 1 %}
+    <span class="paginacao-botoes">
     {% if pagina > 1 %}
-      <a class="botao botao-secundario" rel="prev" href="{{ url_for('index', pagina=pagina - 1, **base) }}">
+      <a class="botao botao-secundario botao-pequeno" rel="prev" href="{{ url_for('index', pagina=pagina - 1, **base) }}">
         <svg class="ti" aria-hidden="true"><use href="#ti-chevron-left"/></svg> Anterior</a>
     {% endif %}
-    <span class="paginacao-info">Página {{ pagina }} de {{ paginas }}</span>
     {% if pagina < paginas %}
-      <a class="botao botao-secundario" rel="next" href="{{ url_for('index', pagina=pagina + 1, **base) }}">
+      <a class="botao botao-secundario botao-pequeno" rel="next" href="{{ url_for('index', pagina=pagina + 1, **base) }}">
         Próxima <svg class="ti" aria-hidden="true"><use href="#ti-chevron-right"/></svg></a>
     {% endif %}
+    </span>
+    {% endif %}
   </nav>
-  {% endif %}
 
 {% else %}
-  <div class="vazio">
+  <div class="vazio vazio-embutido">
     <span class="vazio-icone"><svg class="ti" aria-hidden="true"><use href="#ti-search"/></svg></span>
     <h2 class="vazio-titulo">Nenhum paciente com esse recorte</h2>
     <p class="vazio-texto">
       Os {{ total_casa }} pacientes da casa continuam cadastrados: o filtro é que não encontrou ninguém.
     </p>
     <a class="botao botao-secundario" href="{{ url_for('index') }}">
-      <svg class="ti" aria-hidden="true"><use href="#ti-filter-off"/></svg> Limpar filtros
+      Limpar filtros
     </a>
   </div>
 {% endif %}
+</section>
 
 {% else %}
   <div class="vazio">
@@ -199,7 +203,7 @@
       Cadastre o primeiro morador para registrar medicamentos, exames e evoluções.
     </p>
     <a href="{{ url_for('novo_paciente') }}" class="botao botao-primario">
-      <svg class="ti" aria-hidden="true"><use href="#ti-user-plus"/></svg> Cadastrar paciente
+      Cadastrar paciente
     </a>
   </div>
 {% endif %}

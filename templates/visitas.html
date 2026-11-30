@@ -2,66 +2,42 @@
 {% block titulo %}Visitas — {{ paciente.nome }}{% endblock %}
 
 {% block conteudo %}
-
-<div class="page-header-row fileira-entre esp-y-4">
-  <div>
-    <h1 class="titulo-pagina"><svg class="ti" aria-hidden="true"><use href="#ti-users"/></svg> Visitas de Familiares</h1>
-    <p class="subtitulo">{{ paciente.nome }}</p>
-  </div>
-  <button class="botao botao-primario botao-pequeno"
-          onclick="abrirModal('modal-visita')">+ Registrar Visita</button>
-</div>
-
-<div class="tabs">
-  <a href="{{ url_for('detalhe_paciente', paciente_id=paciente.id) }}" class="tab-item"><svg class="ti" aria-hidden="true"><use href="#ti-layout-grid"/></svg> Resumo</a>
-  <a href="{{ url_for('detalhe_paciente', paciente_id=paciente.id) }}#medicamentos" class="tab-item"><svg class="ti" aria-hidden="true"><use href="#ti-pill"/></svg> Medicações</a>
-  <a href="{{ url_for('listar_evolucoes', paciente_id=paciente.id) }}" class="tab-item"><svg class="ti" aria-hidden="true"><use href="#ti-clipboard-list"/></svg> Evolução</a>
-  <a href="{{ url_for('listar_exames', paciente_id=paciente.id) }}" class="tab-item"><svg class="ti" aria-hidden="true"><use href="#ti-microscope"/></svg> Documentos</a>
-  <span class="tab-item ativo"><svg class="ti" aria-hidden="true"><use href="#ti-users"/></svg> Visitas</span>
-</div>
+{% from 'partials/_paciente_topo.html' import morador_topo %}
+{% call morador_topo(paciente, 'visitas') %}
+  <button type="button" class="botao botao-primario" onclick="abrirModal('modal-visita')">
+    Registrar visita</button>
+{% endcall %}
 
 {% if visitas %}
-  <div class="secao">
+  <section class="secao secao-lista" aria-label="Visitas registradas">
+    <ol class="evo-lista">
     {% for v in visitas %}
-    <div class="item-linha">
-      <div style="background:var(--cor-primaria-clara);color:var(--cor-primaria-escura);
-                  border-radius:50%;width:42px;height:42px;display:flex;align-items:center;
-                  justify-content:center;font-size:1.2rem;flex-shrink:0"><svg class="ti" aria-hidden="true"><use href="#ti-user"/></svg></div>
-      <div class="cresce">
-        <div style="font-weight:700;font-size:1rem">{{ v.visitante_nome }}</div>
-        {% if v.visitante_parentesco %}
-          <div class="txt-meta">{{ v.visitante_parentesco }}</div>
-        {% endif %}
-        <div class="txt-meta">
-          <svg class="ti" aria-hidden="true"><use href="#ti-calendar"/></svg> {{ v.data_visita }}
-          {% if v.hora_entrada %} · Entrada: {{ v.hora_entrada }}{% endif %}
-          {% if v.hora_saida %} · Saída: {{ v.hora_saida }}{% endif %}
+    <li class="evo-item">
+      <div class="evo-data num">{{ v.data_visita|data_br }}{% if v.hora_entrada %}<br>{{ v.hora_entrada }}{% if v.hora_saida %}–{{ v.hora_saida }}{% endif %}{% endif %}</div>
+      <div class="evo-corpo">
+        <div class="med-nome">
+          <strong>{{ v.visitante_nome }}</strong>
+          {% if v.visitante_parentesco %}<span class="med-dose">{{ v.visitante_parentesco }}</span>{% endif %}
         </div>
-        {% if v.observacoes %}
-          <div style="font-size:.85rem;margin-top:.4rem;font-style:italic;color:var(--cor-texto-suave)">
-            {{ v.observacoes }}
-          </div>
-        {% endif %}
-        {% if v.registrado_por %}
-          <div style="font-size:.75rem;color:var(--cor-texto-suave);margin-top:.25rem">
-            Registrado por: {{ v.registrado_por }}
-          </div>
-        {% endif %}
+        {% if v.observacoes %}<p class="evo-texto">{{ v.observacoes }}</p>{% endif %}
+        {% if v.registrado_por %}<p class="txt-meta">Registrado por {{ v.registrado_por }}</p>{% endif %}
       </div>
       <form method="POST" action="{{ url_for('excluir_visita', visita_id=v.id) }}"
             onsubmit="return confirm('Remover este registro de visita?');">
-        <button type="submit" class="botao botao-perigo botao-pequeno">Remover</button>
+        <button type="submit" class="btn-icone btn-icone-perigo" aria-label="Remover visita de {{ v.visitante_nome }}" title="Remover visita">
+          <svg class="ti" aria-hidden="true"><use href="#ti-trash"/></svg></button>
       </form>
-    </div>
+    </li>
     {% endfor %}
-  </div>
+    </ol>
+  </section>
 {% else %}
   <div class="vazio">
     <span class="vazio-icone"><svg class="ti" aria-hidden="true"><use href="#ti-users"/></svg></span>
     <h2 class="vazio-titulo">Nenhuma visita registrada</h2>
     <p class="vazio-texto">Registre as visitas dos familiares ao paciente.</p>
     <button class="botao botao-primario" onclick="abrirModal('modal-visita')">
-      + Registrar Primeira Visita
+      Registrar a primeira visita
     </button>
   </div>
 {% endif %}

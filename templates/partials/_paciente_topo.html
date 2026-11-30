@@ -1,0 +1,47 @@
+{# Topo comum às telas de um morador (ficha, evoluções, exames, visitas).
+   Uso: {% from 'partials/_paciente_topo.html' import morador_topo %}
+        {% call morador_topo(paciente, 'exames') %} …botões de ação… {% endcall %}
+   `totais` (só na ficha) põe a contagem em cada aba. #}
+{% macro morador_topo(paciente, aba, foto_rosto=none, totais={}) %}
+<header class="morador-topo">
+  <div class="morador-id">
+    {% if foto_rosto %}
+    <figure class="paciente-foto morador-foto">
+      <img src="{{ url_for('servir_identidade', verificacao_id=foto_rosto.id, tipo='rosto') }}"
+           alt="Foto do rosto de {{ paciente.nome }}">
+      {% if foto_rosto.status == 'pendente' %}
+      <figcaption class="paciente-foto-selo">Aguardando validação</figcaption>
+      {% endif %}
+    </figure>
+    {% else %}
+    <span class="morador-avatar" aria-hidden="true">{{ paciente.nome[0]|upper }}</span>
+    {% endif %}
+    <div class="morador-texto">
+      <h1 class="morador-nome">{{ paciente.nome }}</h1>
+      <p class="morador-meta">
+        {% if paciente.quarto %}<span class="selo selo-info">Quarto {{ paciente.quarto }}</span>{% endif %}
+        {% if paciente.idade %}<span>{{ paciente.idade }} anos</span>{% endif %}
+        {% if paciente.sexo %}<span>{{ paciente.sexo }}</span>{% endif %}
+        {% if paciente.data_cadastro %}<span>Admissão {{ paciente.data_cadastro|data_br }}</span>{% endif %}
+      </p>
+    </div>
+  </div>
+  <div class="morador-acoes">
+    {% if caller %}{{ caller() }}{% endif %}
+  </div>
+</header>
+
+<nav class="tabs" aria-label="Seções do morador">
+  {% for chave, endpoint, rotulo, icone, total in [
+      ('ficha', 'detalhe_paciente', 'Ficha', 'layout-grid', none),
+      ('evolucoes', 'listar_evolucoes', 'Evoluções', 'clipboard-list', totais.get('evolucoes')),
+      ('exames', 'listar_exames', 'Exames e documentos', 'microscope', totais.get('exames')),
+      ('visitas', 'listar_visitas', 'Visitas', 'users', totais.get('visitas'))] %}
+    {% if aba == chave %}
+    <span class="tab-item ativo" aria-current="page"><svg class="ti" aria-hidden="true"><use href="#ti-{{ icone }}"/></svg> {{ rotulo }}{% if total is not none %} <span class="contador">{{ total }}</span>{% endif %}</span>
+    {% else %}
+    <a href="{{ url_for(endpoint, paciente_id=paciente.id) }}" class="tab-item"><svg class="ti" aria-hidden="true"><use href="#ti-{{ icone }}"/></svg> {{ rotulo }}{% if total is not none %} <span class="contador">{{ total }}</span>{% endif %}</a>
+    {% endif %}
+  {% endfor %}
+</nav>
+{% endmacro %}

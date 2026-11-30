@@ -160,3 +160,21 @@ def test_responsavel_nao_entra_nas_visoes(cliente):
     entrar(cliente, 3, 'responsavel')
     for url in ['/hoje', '/exames', '/visitas', '/evolucoes', '/medicamentos', '/registros']:
         assert cliente.get(url).status_code == 302
+
+
+def test_hoje_painel_mostra_progresso_atividade_e_registro_direto(cliente):
+    html = pag(cliente, '/hoje')
+    # João teve 1 de 1 dose registrada; Maria 0 de 2 -> 1 de 3 no dia
+    assert '1<small>/ 3</small>' in html
+    # a dose atrasada de Maria pode ser registrada dali, com o horário do dia
+    assert f'value="{HOJE}T00:01:00"' in html and '/medicamento/1/administrar' in html
+    # linha do tempo só da casa
+    assert 'Atividade recente' in html and 'Secreto' not in html
+
+
+def test_registrar_dose_pelo_painel_tira_da_lista(cliente):
+    r = cliente.post('/medicamento/1/administrar',
+                     data={'horario_previsto': f'{HOJE}T00:01:00', 'csrf_token': 'tok'})
+    assert r.status_code == 302
+    html = pag(cliente, '/hoje')
+    assert f'value="{HOJE}T00:01:00"' not in html

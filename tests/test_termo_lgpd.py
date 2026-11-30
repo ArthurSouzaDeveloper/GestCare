@@ -225,6 +225,6 @@ def test_icone_da_aba(cliente):
     r = cliente.get('/favicon.ico')
     assert r.status_code == 200 and r.data[:4] == b'\x00\x00\x01\x00'
     svg = cliente.get('/static/icons/favicon.svg').get_data(as_text=True)
-    assert 'stroke-width="1.5"' in svg and '#16293d' in svg
+    assert 'stroke-width="1.5"' in svg and '#0f3b39' in svg
     html = cliente.get('/login').get_data(as_text=True)
     assert 'icons/favicon.svg' in html and 'icons/favicon.ico' in html

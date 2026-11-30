@@ -9,7 +9,8 @@
   </div>
 </div>
 
-<form method="get" action="{{ url_for(endpoint) }}" id="form-visao" role="search">
+<section class="painel">
+<form method="get" action="{{ url_for(endpoint) }}" id="form-visao" role="search" class="ferramentas">
   <div class="busca-wrap">
     <span class="busca-icone"><svg class="ti" aria-hidden="true"><use href="#ti-search"/></svg></span>
     <label class="so-leitor-tela" for="busca-visao">Qual paciente?</label>
@@ -29,10 +30,10 @@
   <noscript><button type="submit" class="botao botao-secundario">Filtrar</button></noscript>
 </form>
 
-<p class="filtro-resumo" role="status" aria-live="polite">{{ total }} resultado{{ 's' if total != 1 }}{% if paginas > 1 %} · página {{ pagina }} de {{ paginas }}{% endif %}</p>
+<p class="filtro-resumo painel-rodape" role="status" aria-live="polite">{{ total }} resultado{{ 's' if total != 1 }}{% if paginas > 1 %} · página {{ pagina }} de {{ paginas }}{% endif %}</p>
 
 {% if linhas %}
-<div class="lista-visao">
+<div class="lista-visao lista-visao-embutida">
   {% for l in linhas %}
   <a class="linha-visao" href="{{ l.url }}">
     <span class="linha-visao-corpo">
@@ -42,7 +43,7 @@
     </span>
     <span class="linha-visao-lado">
       {% if l.selo %}<span class="selo-visao selo-visao-alerta">{{ l.selo }}</span>{% endif %}
-      {% if l.data %}<span class="linha-visao-suave">{{ l.data }}</span>{% endif %}
+      {% if l.data %}<span class="linha-visao-suave num">{{ l.data|data_br if l.data|length == 10 else l.data }}</span>{% endif %}
     </span>
   </a>
   {% endfor %}
@@ -50,18 +51,21 @@
 
 {% if paginas > 1 %}
 <nav class="paginacao" aria-label="Páginas">
-  {% if pagina > 1 %}<a class="botao botao-secundario" rel="prev" href="{{ url_for(endpoint, pagina=pagina - 1, **args) }}"><svg class="ti" aria-hidden="true"><use href="#ti-chevron-left"/></svg> Anterior</a>{% endif %}
   <span class="paginacao-info">Página {{ pagina }} de {{ paginas }}</span>
-  {% if pagina < paginas %}<a class="botao botao-secundario" rel="next" href="{{ url_for(endpoint, pagina=pagina + 1, **args) }}">Próxima <svg class="ti" aria-hidden="true"><use href="#ti-chevron-right"/></svg></a>{% endif %}
+  <span class="paginacao-botoes">
+  {% if pagina > 1 %}<a class="botao botao-secundario botao-pequeno" rel="prev" href="{{ url_for(endpoint, pagina=pagina - 1, **args) }}"><svg class="ti" aria-hidden="true"><use href="#ti-chevron-left"/></svg> Anterior</a>{% endif %}
+  {% if pagina < paginas %}<a class="botao botao-secundario botao-pequeno" rel="next" href="{{ url_for(endpoint, pagina=pagina + 1, **args) }}">Próxima <svg class="ti" aria-hidden="true"><use href="#ti-chevron-right"/></svg></a>{% endif %}
+  </span>
 </nav>
 {% endif %}
 {% else %}
-<div class="vazio">
+<div class="vazio vazio-embutido">
   <span class="vazio-icone"><svg class="ti" aria-hidden="true"><use href="#ti-search"/></svg></span>
   <h2 class="vazio-titulo">{{ vazio }}</h2>
   <p class="vazio-texto">Tente outro paciente ou outro filtro.</p>
 </div>
 {% endif %}
+</section>
 {% endblock %}
 
 {% block scripts %}

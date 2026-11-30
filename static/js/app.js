@@ -464,3 +464,28 @@ async function ativarNotificacoes(silencioso) {
     e.preventDefault(); campo.focus(); campo.select();
   });
 })();
+
+
+// ── MENU LATERAL RECOLHÍVEL ───────────────────────────────
+// O botão no topo do menu alterna entre menu completo e trilho de
+// ícones. A escolha fica no navegador (classe aplicada antes da
+// primeira pintura em partials/_cabeca.html).
+(function () {
+  const botao = document.getElementById('sidebar-recolher');
+  if (!botao) return;
+  const raiz = document.documentElement;
+  function marcar() {
+    const recolhido = raiz.classList.contains('menu-recolhido');
+    botao.setAttribute('aria-pressed', String(recolhido));
+    botao.title = recolhido ? 'Expandir menu' : 'Recolher menu';
+    botao.querySelector('.so-leitor-tela').textContent = botao.title;
+  }
+  botao.addEventListener('click', () => {
+    raiz.classList.toggle('menu-recolhido');
+    try {
+      localStorage.setItem('gc-menu', raiz.classList.contains('menu-recolhido') ? 'recolhido' : 'aberto');
+    } catch (e) { /* sem armazenamento: vale só nesta página */ }
+    marcar();
+  });
+  marcar();
+})();

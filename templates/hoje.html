@@ -2,117 +2,239 @@
 {% block titulo %}Hoje{% endblock %}
 
 {% block conteudo %}
+{% set pct = ((doses_registradas / doses_previstas) * 100) | round | int if doses_previstas else 0 %}
+{% set total_pendencias = total_atrasadas + antibioticos|length + exames_pendentes + identidades_pendentes %}
+
 <div class="pagina-cabecalho">
   <div class="pagina-cabecalho-texto">
+    <p class="pagina-sobretitulo">{{ data_extenso }} · {{ hora }}</p>
     <h1 class="titulo-pagina">Hoje</h1>
-    <p class="subtitulo">Só o que pede atenção agora · {{ hora }} · {{ total_pacientes }} morador{{ 'es' if total_pacientes != 1 }} em {{ session.get('casa_nome', 'cuidado') }}</p>
+    <p class="subtitulo">{{ session.get('casa_nome', 'Casa') }} · o que pede atenção agora e o que já foi feito no plantão.</p>
   </div>
   <div class="pagina-acoes">
-    <a href="{{ url_for('index', foco=1) }}" class="botao botao-primario">
-      <svg class="ti" aria-hidden="true"><use href="#ti-search"/></svg> Buscar paciente
+    <a href="{{ url_for('agenda_diaria') }}" class="botao botao-secundario">
+      Agenda do dia
+    </a>
+    <a href="{{ url_for('novo_paciente') }}" class="botao botao-primario">
+      Cadastrar paciente
     </a>
   </div>
 </div>
 
-<div class="stats-grid">
-  <a class="stat-card {{ 'stat-alerta' if total_atrasadas }}" href="{{ url_for('visao_medicamentos', visao='atrasadas') }}">
-    <div class="stat-card-icone"><svg class="ti" aria-hidden="true"><use href="#ti-clock"/></svg></div>
-    <div class="stat-card-label">Doses sem registro</div>
-    <div class="stat-card-numero">{{ total_atrasadas }}</div>
+{# ── Indicadores: uma régua compacta. Cada número leva à lista que o explica. #}
+<section class="indicadores" aria-label="Indicadores do dia">
+  <a class="indicador" href="{{ url_for('index') }}">
+    <span class="indicador-rotulo">Moradores</span>
+    <span class="indicador-valor num">{{ total_pacientes }}</span>
+    <span class="indicador-nota">ativos na casa</span>
   </a>
-  <a class="stat-card {{ 'stat-alerta' if total_antibioticos }}" href="{{ url_for('visao_medicamentos') }}">
-    <div class="stat-card-icone"><svg class="ti" aria-hidden="true"><use href="#ti-urgent"/></svg></div>
-    <div class="stat-card-label">Antibióticos em fim de ciclo</div>
-    <div class="stat-card-numero">{{ total_antibioticos }}</div>
+  <a class="indicador" href="{{ url_for('agenda_diaria') }}">
+    <span class="indicador-rotulo">Doses registradas</span>
+    <span class="indicador-valor num">{{ doses_registradas }}<small>/ {{ doses_previstas }}</small></span>
+    <span class="progresso" role="img" aria-label="{{ pct }}% das doses do dia registradas"><span style="width: {{ [pct, 100]|min }}%"></span></span>
   </a>
-  <a class="stat-card" href="{{ url_for('visao_exames') }}">
-    <div class="stat-card-icone"><svg class="ti" aria-hidden="true"><use href="#ti-microscope"/></svg></div>
-    <div class="stat-card-label">Exames sem resultado</div>
-    <div class="stat-card-numero">{{ exames_pendentes }}</div>
+  <a class="indicador {{ 'indicador-atencao' if total_atrasadas }}" href="{{ url_for('visao_medicamentos', visao='atrasadas') }}">
+    <span class="indicador-rotulo">Doses sem registro</span>
+    <span class="indicador-valor num">{{ total_atrasadas }}</span>
+    <span class="indicador-nota">passaram de {{ tolerancia }} min</span>
   </a>
-  <a class="stat-card" href="{{ url_for('visao_visitas') }}">
-    <div class="stat-card-icone"><svg class="ti" aria-hidden="true"><use href="#ti-users"/></svg></div>
-    <div class="stat-card-label">Visitas hoje</div>
-    <div class="stat-card-numero">{{ visitas_hoje }}</div>
+  <a class="indicador {{ 'indicador-critico' if total_antibioticos }}" href="{{ url_for('visao_medicamentos') }}">
+    <span class="indicador-rotulo">Antibióticos no fim</span>
+    <span class="indicador-valor num">{{ total_antibioticos }}</span>
+    <span class="indicador-nota">até 2 dias</span>
   </a>
-</div>
-
-<section class="secao" aria-labelledby="h-atrasadas">
-  <h2 class="secao-titulo" id="h-atrasadas">Doses sem registro (passou de {{ tolerancia }} min do horário)</h2>
-  {% if atrasadas %}
-  <div class="lista-visao">
-    {% for a in atrasadas %}
-    <a class="linha-visao" href="{{ url_for('detalhe_paciente', paciente_id=a.paciente_id) }}">
-      <span class="linha-visao-hora">{{ a.horario }}</span>
-      <span class="linha-visao-corpo">
-        <span><strong>{{ a.paciente }}</strong>{% if a.quarto %} <span class="linha-visao-suave">· Quarto {{ a.quarto }}</span>{% endif %}</span>
-        <span class="linha-visao-suave">{{ a.medicamento }}{% if a.dosagem %} {{ a.dosagem }}{% endif %}</span>
-      </span>
-      <span class="selo-visao selo-visao-alerta">Sem registro</span>
-    </a>
-    {% endfor %}
-  </div>
-  {% if total_atrasadas > atrasadas|length %}
-  <p class="linha-visao-suave"><a href="{{ url_for('visao_medicamentos', visao='atrasadas') }}">Ver as {{ total_atrasadas }} doses</a></p>
-  {% endif %}
-  {% else %}
-  <p class="linha-visao-suave">Nenhuma dose atrasada agora.</p>
-  {% endif %}
+  <a class="indicador" href="{{ url_for('visao_exames') }}">
+    <span class="indicador-rotulo">Exames sem resultado</span>
+    <span class="indicador-valor num">{{ exames_pendentes }}</span>
+    <span class="indicador-nota">aguardando laudo</span>
+  </a>
+  <a class="indicador" href="{{ url_for('visao_visitas') }}">
+    <span class="indicador-rotulo">Visitas hoje</span>
+    <span class="indicador-valor num">{{ visitas_hoje }}</span>
+    <span class="indicador-nota">registradas</span>
+  </a>
 </section>
 
-<section class="secao" aria-labelledby="h-proximas">
-  <h2 class="secao-titulo" id="h-proximas">Próximas doses (2 horas)</h2>
-  {% if proximas %}
-  <div class="lista-visao">
-    {% for a in proximas %}
-    <a class="linha-visao" href="{{ url_for('detalhe_paciente', paciente_id=a.paciente_id) }}">
-      <span class="linha-visao-hora">{{ a.horario }}</span>
-      <span class="linha-visao-corpo">
-        <span><strong>{{ a.paciente }}</strong>{% if a.quarto %} <span class="linha-visao-suave">· Quarto {{ a.quarto }}</span>{% endif %}</span>
-        <span class="linha-visao-suave">{{ a.medicamento }}{% if a.dosagem %} {{ a.dosagem }}{% endif %}</span>
-      </span>
-    </a>
-    {% endfor %}
-  </div>
-  {% if total_proximas > proximas|length %}
-  <p class="linha-visao-suave"><a href="{{ url_for('agenda_diaria') }}">Ver a agenda completa</a></p>
-  {% endif %}
-  {% else %}
-  <p class="linha-visao-suave">Nenhuma dose nas próximas 2 horas.</p>
-  {% endif %}
-</section>
+<div class="painel-grade">
+  <div class="painel-coluna">
 
-{% if antibioticos %}
-<section class="secao" aria-labelledby="h-antib">
-  <h2 class="secao-titulo" id="h-antib">Antibióticos terminando</h2>
-  <div class="lista-visao">
-    {% for a in antibioticos %}
-    <a class="linha-visao" href="{{ url_for('detalhe_paciente', paciente_id=a.paciente_id) }}">
-      <span class="linha-visao-corpo">
-        <span><strong>{{ a.paciente }}</strong>{% if a.quarto %} <span class="linha-visao-suave">· Quarto {{ a.quarto }}</span>{% endif %}</span>
-        <span class="linha-visao-suave">{{ a.nome }}</span>
-      </span>
-      {% if a.dias is not none %}
-      <span class="selo-visao selo-visao-alerta">
-        {% if a.dias < 0 %}Encerrado há {{ -a.dias }} dia{{ 's' if -a.dias != 1 }}{% elif a.dias == 0 %}Termina hoje{% else %}Termina em {{ a.dias }} dia{{ 's' if a.dias != 1 }}{% endif %}
-      </span>
+    {# ── Pendências por prioridade ──────────────────────────────── #}
+    <section class="painel" aria-labelledby="h-pendencias">
+      <div class="painel-cabecalho">
+        <h2 class="painel-titulo" id="h-pendencias">Pendências <span class="contador">{{ total_pendencias }}</span></h2>
+        <a class="link-acao" href="{{ url_for('registros') }}">Todos os registros <svg class="ti" aria-hidden="true"><use href="#ti-arrow-right"/></svg></a>
+      </div>
+
+      {% if not total_pendencias %}
+        <p class="vazio-linha painel-corpo"><svg class="ti" aria-hidden="true"><use href="#ti-circle-check"/></svg> Nada pendente agora. Doses, antibióticos e exames estão em dia.</p>
       {% endif %}
-    </a>
-    {% endfor %}
-  </div>
-</section>
-{% endif %}
 
-{% if recentes %}
-<section class="secao" aria-labelledby="h-recentes">
-  <h2 class="secao-titulo" id="h-recentes">Abertos recentemente</h2>
-  <div class="lista-visao">
-    {% for r in recentes %}
-    <a class="linha-visao" href="{{ url_for('detalhe_paciente', paciente_id=r.id) }}">
-      <span class="linha-visao-corpo"><span><strong>{{ r.nome }}</strong>{% if r.quarto %} <span class="linha-visao-suave">· Quarto {{ r.quarto }}</span>{% endif %}</span></span>
-    </a>
-    {% endfor %}
+      {% if atrasadas or antibioticos|selectattr('dias', 'ne', none)|selectattr('dias', 'lt', 0)|list %}
+      <div class="pend-grupo pend-grupo-alta">
+        <h3 class="pend-grupo-titulo">Agora</h3>
+        <ul class="pend-lista">
+          {% for a in antibioticos if a.dias is not none and a.dias < 0 %}
+          <li class="pend-item">
+            <span class="pend-hora-icone"><svg class="ti" aria-hidden="true"><use href="#ti-urgent"/></svg></span>
+            <span class="pend-corpo">
+              <span class="pend-titulo"><a href="{{ url_for('detalhe_paciente', paciente_id=a.paciente_id) }}">{{ a.paciente }}</a></span>
+              <span class="pend-sub">{{ a.nome }} · antibiótico com tratamento encerrado ainda ativo{% if a.quarto %} · Quarto {{ a.quarto }}{% endif %}</span>
+            </span>
+            <span class="pend-lado"><span class="selo selo-critico">Encerrado há {{ -a.dias }} dia{{ 's' if -a.dias != 1 }}</span></span>
+          </li>
+          {% endfor %}
+          {% for a in atrasadas %}
+          <li class="pend-item">
+            <span class="pend-hora num">{{ a.horario }}</span>
+            <span class="pend-corpo">
+              <span class="pend-titulo"><a href="{{ url_for('detalhe_paciente', paciente_id=a.paciente_id) }}">{{ a.paciente }}</a></span>
+              <span class="pend-sub">{{ a.medicamento }}{% if a.dosagem %} {{ a.dosagem }}{% endif %}{% if a.quarto %} · Quarto {{ a.quarto }}{% endif %}</span>
+            </span>
+            <span class="pend-lado">
+              <span class="selo selo-atencao">Sem registro</span>
+              <form method="POST" action="{{ url_for('administrar_dose', medicamento_id=a.med_id) }}">
+                <input type="hidden" name="horario_previsto" value="{{ hoje_iso }}T{{ a.horario }}:00">
+                <button type="submit" class="botao botao-secundario botao-pequeno"
+                        aria-label="Registrar dose de {{ a.medicamento }} das {{ a.horario }} para {{ a.paciente }}">
+                  Registrar
+                </button>
+              </form>
+            </span>
+          </li>
+          {% endfor %}
+        </ul>
+        {% if total_atrasadas > atrasadas|length %}
+        <p class="pend-mais"><a class="link-acao" href="{{ url_for('visao_medicamentos', visao='atrasadas') }}">Ver as {{ total_atrasadas }} doses sem registro <svg class="ti" aria-hidden="true"><use href="#ti-arrow-right"/></svg></a></p>
+        {% endif %}
+      </div>
+      {% endif %}
+
+      {% if antibioticos|selectattr('dias', 'ne', none)|selectattr('dias', 'ge', 0)|list %}
+      <div class="pend-grupo pend-grupo-media">
+        <h3 class="pend-grupo-titulo">Hoje e amanhã</h3>
+        <ul class="pend-lista">
+          {% for a in antibioticos if a.dias is not none and a.dias >= 0 %}
+          <li class="pend-item">
+            <span class="pend-hora-icone"><svg class="ti" aria-hidden="true"><use href="#ti-pill"/></svg></span>
+            <span class="pend-corpo">
+              <span class="pend-titulo"><a href="{{ url_for('detalhe_paciente', paciente_id=a.paciente_id) }}">{{ a.paciente }}</a></span>
+              <span class="pend-sub">{{ a.nome }} · fim do ciclo de antibiótico{% if a.quarto %} · Quarto {{ a.quarto }}{% endif %}</span>
+            </span>
+            <span class="pend-lado"><span class="selo selo-atencao">{% if a.dias == 0 %}Termina hoje{% else %}Termina em {{ a.dias }} dia{{ 's' if a.dias != 1 }}{% endif %}</span></span>
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+
+      {% if exames_espera or identidades_pendentes %}
+      <div class="pend-grupo pend-grupo-baixa">
+        <h3 class="pend-grupo-titulo">Acompanhar</h3>
+        <ul class="pend-lista">
+          {% if identidades_pendentes %}
+          <li class="pend-item">
+            <span class="pend-hora-icone"><svg class="ti" aria-hidden="true"><use href="#ti-id"/></svg></span>
+            <span class="pend-corpo">
+              <span class="pend-titulo"><a href="{{ url_for('repositorio') }}">Documentos aguardando revisão</a></span>
+              <span class="pend-sub">Repositório de identidade · decisão do administrador</span>
+            </span>
+            <span class="pend-lado"><span class="selo selo-info">{{ identidades_pendentes }} pendente{{ 's' if identidades_pendentes != 1 }}</span></span>
+          </li>
+          {% endif %}
+          {% for e in exames_espera %}
+          <li class="pend-item">
+            <span class="pend-hora-icone"><svg class="ti" aria-hidden="true"><use href="#ti-microscope"/></svg></span>
+            <span class="pend-corpo">
+              <span class="pend-titulo"><a href="{{ url_for('listar_exames', paciente_id=e.paciente_id) }}">{{ e.tipo_exame }}</a></span>
+              <span class="pend-sub">{{ e.paciente }}{% if e.quarto %} · Quarto {{ e.quarto }}{% endif %} · coletado em {{ e.data_exame | data_br }}</span>
+            </span>
+            <span class="pend-lado"><span class="selo">Sem resultado</span></span>
+          </li>
+          {% endfor %}
+        </ul>
+        {% if exames_pendentes > exames_espera|length %}
+        <p class="pend-mais"><a class="link-acao" href="{{ url_for('visao_exames') }}">Ver os {{ exames_pendentes }} exames <svg class="ti" aria-hidden="true"><use href="#ti-arrow-right"/></svg></a></p>
+        {% endif %}
+      </div>
+      {% endif %}
+    </section>
+
+    {# ── Próximas doses ─────────────────────────────────────────── #}
+    <section class="painel" aria-labelledby="h-proximas">
+      <div class="painel-cabecalho">
+        <h2 class="painel-titulo" id="h-proximas">Próximas 2 horas <span class="contador">{{ total_proximas }}</span></h2>
+        <a class="link-acao" href="{{ url_for('agenda_diaria') }}">Agenda completa <svg class="ti" aria-hidden="true"><use href="#ti-arrow-right"/></svg></a>
+      </div>
+      {% if proximas %}
+      <ul class="pend-lista">
+        {% for a in proximas %}
+        <li class="pend-item">
+          <span class="pend-hora num">{{ a.horario }}</span>
+          <span class="pend-corpo">
+            <span class="pend-titulo"><a href="{{ url_for('detalhe_paciente', paciente_id=a.paciente_id) }}">{{ a.paciente }}</a></span>
+            <span class="pend-sub">{{ a.medicamento }}{% if a.dosagem %} {{ a.dosagem }}{% endif %}{% if a.quarto %} · Quarto {{ a.quarto }}{% endif %}</span>
+          </span>
+          <span class="pend-lado"></span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="vazio-linha painel-corpo">Nenhuma dose nas próximas 2 horas.</p>
+      {% endif %}
+    </section>
   </div>
-</section>
-{% endif %}
+
+  <div class="painel-coluna">
+    {# ── Atividade das últimas 24 horas ─────────────────────────── #}
+    <section class="painel" aria-labelledby="h-atividade">
+      <div class="painel-cabecalho">
+        <h2 class="painel-titulo" id="h-atividade">Atividade recente</h2>
+        <span class="txt-meta">últimas 24 h</span>
+      </div>
+      {% if atividade %}
+      <ol class="tl">
+        {% for t in atividade %}
+        <li class="tl-item tl-{{ t.tipo }}">
+          <span class="tl-hora num">{% if not t.eh_hoje %}ontem<br>{% endif %}{{ t.hora }}</span>
+          <span class="tl-marca" aria-hidden="true"></span>
+          <p class="tl-texto">
+            {% if t.tipo == 'dose' %}
+              <strong>{{ t.quem or 'Equipe' }}</strong> registrou {{ t.oque }} para
+            {% elif t.tipo == 'evolucao' %}
+              <strong>{{ t.quem or 'Equipe' }}</strong> escreveu evolução ({{ t.oque }}) de
+            {% elif t.tipo == 'visita' %}
+              Visita de <strong>{{ t.oque }}</strong> a
+            {% else %}
+              Exame <strong>{{ t.oque }}</strong> cadastrado para
+            {% endif %}
+            <a href="{{ url_for('detalhe_paciente', paciente_id=t.paciente_id) }}">{{ t.paciente }}</a>
+          </p>
+        </li>
+        {% endfor %}
+      </ol>
+      {% else %}
+      <p class="vazio-linha painel-corpo">Nenhum registro nas últimas 24 horas.</p>
+      {% endif %}
+    </section>
+
+    {% if recentes %}
+    <section class="painel" aria-labelledby="h-recentes">
+      <div class="painel-cabecalho">
+        <h2 class="painel-titulo" id="h-recentes">Abertos por você</h2>
+      </div>
+      <ul class="lista-simples">
+        {% for r in recentes %}
+        <li><a href="{{ url_for('detalhe_paciente', paciente_id=r.id) }}">
+          <span class="pessoa">
+            <span class="pessoa-avatar" aria-hidden="true">{{ r.nome[0]|upper }}</span>
+            <span class="pessoa-nome">{{ r.nome }}</span>
+          </span>
+          {% if r.quarto %}<span class="suave">Quarto {{ r.quarto }}</span>{% endif %}
+        </a></li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+  </div>
+</div>
 {% endblock %}

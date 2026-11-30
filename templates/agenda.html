@@ -2,12 +2,12 @@
 {% block titulo %}Agenda Diária{% endblock %}
 
 {% block conteudo %}
-<h1 class="titulo-pagina"><svg class="ti" aria-hidden="true"><use href="#ti-calendar"/></svg> Agenda do Dia</h1>
+<h1 class="titulo-pagina">Agenda do Dia</h1>
 <p class="subtitulo">Medicamentos organizados por horário.</p>
 
 <div class="barra-acoes">
   <a href="{{ url_for('index') }}" class="botao botao-secundario">← Pacientes</a>
-  <button onclick="window.print()" class="botao botao-secundario"><svg class="ti" aria-hidden="true"><use href="#ti-printer"/></svg> Imprimir</button>
+  <button onclick="window.print()" class="botao botao-secundario">Imprimir</button>
 </div>
 
 {% if agenda %}
@@ -33,7 +33,7 @@
 <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap">
   <p class="filtro-resumo" id="filtro-resumo"></p>
   <button type="button" class="filtro-limpar" id="filtro-limpar" hidden>
-    <svg class="ti" aria-hidden="true"><use href="#ti-x"/></svg> Limpar filtros
+    Limpar filtros
   </button>
 </div>
 
@@ -47,7 +47,7 @@
 {% if agenda %}
   {% for horario, itens in agenda.items() %}
   <div class="agenda-horario" data-horario="{{ horario[:2] }}">
-    <div class="agenda-horario-titulo"><svg class="ti" aria-hidden="true"><use href="#ti-clock"/></svg> {{ horario[:5] }}</div>
+    <div class="agenda-horario-titulo">{{ horario[:5] }}</div>
     <div class="agenda-lista">
       {% for item in itens %}
       <div class="agenda-item" data-quarto="{{ (item.quarto or '')|lower }}">
@@ -70,7 +70,7 @@
                 action="{{ url_for('administrar_dose', medicamento_id=item.medicamento_id) }}">
             <input type="hidden" name="horario_previsto" value="{{ horario }}">
             <button type="submit" class="botao botao-primario botao-pequeno agenda-administrar"
-                   ><svg class="ti" aria-hidden="true"><use href="#ti-check"/></svg> Administrado</button>
+                   >Administrado</button>
           </form>
           <a href="{{ url_for('detalhe_paciente', paciente_id=item.paciente_id) }}"
              class="botao botao-secundario botao-pequeno agenda-ver"

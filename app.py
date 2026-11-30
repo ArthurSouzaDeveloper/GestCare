@@ -2020,6 +2020,16 @@ def _filtros_pacientes(args):
     return f, ' AND '.join(where), params
 
 
+# Ordenação da lista de pacientes: chave da URL -> (rótulo, ORDER BY). Só
+# estas chaves chegam ao SQL.
+ORDENS_PACIENTES = {
+    'nome': ('Nome (A–Z)', 'p.nome COLLATE NOCASE, p.id'),
+    'quarto': ('Quarto', "CAST(p.quarto AS INTEGER), p.quarto COLLATE NOCASE, p.nome COLLATE NOCASE"),
+    'idade': ('Mais idosos primeiro', 'p.data_nascimento, p.id'),
+    'recentes': ('Admissão mais recente', 'p.data_cadastro DESC, p.id DESC'),
+}
+
+
 @app.route('/')
 @login_obrigatorio
 @apenas_equipe
@@ -2028,6 +2038,7 @@ def index():
     with get_db() as conn:
         conn.create_function('norm', 1, _norm, deterministic=True)
         filtros, where, params = _filtros_pacientes(request.args)
+        ordem = request.args.get('ordem') if request.args.get('ordem') in ORDENS_PACIENTES else 'nome'
 
         total_casa = conn.execute(
             'SELECT COUNT(*) FROM pacientes WHERE ativo = 1 AND casa_id = ?', (casa,)
@@ -2048,7 +2059,7 @@ def index():
                    (SELECT COUNT(*) FROM medicamentos WHERE paciente_id = p.id AND ativo = 1) AS total_medicamentos,
                    (SELECT COUNT(*) FROM condicoes WHERE paciente_id = p.id) AS total_condicoes
             FROM pacientes p WHERE {where}
-            ORDER BY p.nome COLLATE NOCASE, p.id
+            ORDER BY {ORDENS_PACIENTES[ordem][1]}
             LIMIT ? OFFSET ?
         ''', params + [POR_PAGINA, (pagina - 1) * POR_PAGINA]).fetchall()
         pacientes_list = []
@@ -2105,7 +2116,8 @@ def index():
                            condicoes_lista=condicoes_lista,
                            filtros=filtros, filtros_ativos=filtros_ativos,
                            total=total, total_casa=total_casa,
-                           pagina=pagina, paginas=paginas, por_pagina=POR_PAGINA)
+                           pagina=pagina, paginas=paginas, por_pagina=POR_PAGINA,
+                           ordem=ordem, ordens=ORDENS_PACIENTES)
 
 
 RECENTES_MAX = 6
@@ -3654,6 +3666,49 @@ def hoje():
             WHERE p.ativo = 1 AND p.casa_id = ? AND v.data_visita = ?""", (casa, hoje_str)).fetchone()[0]
         total_pacientes = conn.execute(
             'SELECT COUNT(*) FROM pacientes WHERE ativo = 1 AND casa_id = ?', (casa,)).fetchone()[0]
+        # Painel: progresso das doses do dia, exames à espera e o que aconteceu
+        # nas últimas 24 h. Tudo leitura, sempre limitado à casa.
+        doses_previstas = conn.execute('''
+            SELECT COUNT(*) FROM horarios_medicamento h JOIN medicamentos m ON m.id = h.medicamento_id
+            JOIN pacientes p ON p.id = m.paciente_id
+            WHERE m.ativo = 1 AND p.ativo = 1 AND p.casa_id = ?''', (casa,)).fetchone()[0]
+        doses_registradas = conn.execute('''
+            SELECT COUNT(*) FROM doses_administradas d JOIN medicamentos m ON m.id = d.medicamento_id
+            JOIN pacientes p ON p.id = m.paciente_id
+            WHERE p.casa_id = ? AND substr(d.horario_previsto, 1, 10) = ?''', (casa, hoje_str)).fetchone()[0]
+        exames_espera = conn.execute('''
+            SELECT e.tipo_exame, e.data_exame, p.id AS paciente_id, p.nome AS paciente, p.quarto
+            FROM exames e JOIN pacientes p ON p.id = e.paciente_id
+            WHERE p.ativo = 1 AND p.casa_id = ? AND TRIM(COALESCE(e.resultado, '')) = ''
+              AND TRIM(COALESCE(e.arquivo_nome, '')) = ''
+            ORDER BY e.data_exame LIMIT 5''', (casa,)).fetchall()
+        identidades_pendentes = 0
+        if session.get('usuario_perfil') == 'admin':
+            identidades_pendentes = conn.execute(
+                "SELECT COUNT(*) FROM verificacoes_identidade WHERE casa_id = ? AND status = 'pendente'",
+                (casa,)).fetchone()[0]
+        atividade = conn.execute('''
+            SELECT tipo, quem, oque, paciente_id, paciente,
+                   strftime('%H:%M', quando, 'localtime') AS hora,
+                   date(quando, 'localtime') = date('now', 'localtime') AS eh_hoje
+            FROM (
+              SELECT 'dose' AS tipo, d.horario_administrado AS quando, d.administrado_por AS quem,
+                     m.nome || COALESCE(' ' || m.dosagem, '') AS oque, p.id AS paciente_id, p.nome AS paciente
+              FROM doses_administradas d JOIN medicamentos m ON m.id = d.medicamento_id
+              JOIN pacientes p ON p.id = m.paciente_id WHERE p.casa_id = ?
+              UNION ALL
+              SELECT 'evolucao', e.data_cadastro, e.profissional, COALESCE(e.especialidade, 'Evolução'),
+                     p.id, p.nome
+              FROM evolucoes_medicas e JOIN pacientes p ON p.id = e.paciente_id WHERE p.casa_id = ?
+              UNION ALL
+              SELECT 'visita', v.data_cadastro, v.registrado_por,
+                     v.visitante_nome || COALESCE(' (' || v.visitante_parentesco || ')', ''), p.id, p.nome
+              FROM visitas v JOIN pacientes p ON p.id = v.paciente_id WHERE p.casa_id = ?
+              UNION ALL
+              SELECT 'exame', e.data_cadastro, NULL, e.tipo_exame, p.id, p.nome
+              FROM exames e JOIN pacientes p ON p.id = e.paciente_id WHERE p.casa_id = ?
+            ) WHERE datetime(quando) >= datetime('now', '-1 day')
+            ORDER BY datetime(quando) DESC LIMIT 12''', (casa, casa, casa, casa)).fetchall()
         ids = [i for i in session.get('recentes', []) if isinstance(i, int)]
         recentes = []
         if ids:
@@ -3674,7 +3729,21 @@ def hoje():
                            antibioticos=ant, total_antibioticos=total_antibioticos,
                            exames_pendentes=exames_pendentes, visitas_hoje=visitas_hoje,
                            total_pacientes=total_pacientes, recentes=recentes,
+                           doses_previstas=doses_previstas, doses_registradas=doses_registradas,
+                           exames_espera=exames_espera, identidades_pendentes=identidades_pendentes,
+                           atividade=atividade, hoje_iso=hoje_str,
+                           data_extenso=_data_extenso(agora),
                            hora=agora.strftime('%H:%M'), tolerancia=TOLERANCIA_DOSE_MIN)
+
+
+_DIAS = ('segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado', 'domingo')
+_MESES = ('janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto',
+          'setembro', 'outubro', 'novembro', 'dezembro')
+
+
+def _data_extenso(d):
+    """'Segunda-feira, 30 de novembro' sem depender do locale do servidor."""
+    return f'{_DIAS[d.weekday()].capitalize()}, {d.day} de {_MESES[d.month - 1]}'
 
 
 def _visao(titulo, icone, subtitulo, filtros, linhas, total, pagina, por_pagina, vazio, endpoint, extra=None):

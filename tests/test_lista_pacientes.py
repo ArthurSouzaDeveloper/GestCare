@@ -154,3 +154,15 @@ def test_lista_vazia_mostra_cadastro(tmp_path, monkeypatch):
     c = gc.app.test_client()
     entrar(c, 1, 'enfermeiro')
     assert 'Nenhum morador cadastrado ainda' in c.get('/').get_data(as_text=True)
+
+
+def test_ordenacao_por_chave_conhecida_e_ignora_o_resto(cliente):
+    por_nome = nomes(cliente.get('/').get_data(as_text=True))
+    assert por_nome == sorted(por_nome, key=str.lower)
+    recentes = nomes(cliente.get('/?ordem=recentes').get_data(as_text=True))
+    assert len(recentes) == 25
+    # chave desconhecida cai na ordem por nome (nada vai direto ao SQL)
+    assert nomes(cliente.get('/?ordem=p.id;DROP').get_data(as_text=True)) == por_nome
+    # a ordem acompanha a paginação
+    html = cliente.get('/?ordem=idade').get_data(as_text=True)
+    assert 'ordem=idade' in html.split('rel="next" href="')[1].split('"')[0]
