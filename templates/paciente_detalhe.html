@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/_dose.html" import registrar_dose %}
 {% block titulo %}{{ paciente.nome }}{% endblock %}
 
 {% block conteudo %}
@@ -60,10 +61,15 @@
         {% if m.instrucoes %}<p class="med-instrucao"><svg class="ti" aria-hidden="true"><use href="#ti-info-circle"/></svg> {{ m.instrucoes }}</p>{% endif %}
         {% if m.ultimas_doses %}
         <details class="med-historico">
-          <summary>{% if m.doses_hoje %}{{ m.doses_hoje }} dose{{ 's' if m.doses_hoje != 1 }} registrada{{ 's' if m.doses_hoje != 1 }} hoje · {% endif %}Histórico</summary>
+          <summary>{% if m.doses_hoje %}hoje:
+            {%- set partes = [] %}
+            {%- for chave, texto in RESULTADOS_DOSE.items() %}{% if m.resultados_hoje.get(chave) %}{{ partes.append(m.resultados_hoje[chave]|string ~ ' ' ~ texto|lower) or '' }}{% endif %}{% endfor %}
+            {{ partes|join(', ') }} · {% endif %}Histórico</summary>
           <ul>
             {% for d in m.ultimas_doses %}
             <li><span class="num">{{ d.horario_administrado[:16]|replace('T', ' ') if d.horario_administrado else '—' }}</span>
+              · {{ RESULTADOS_DOSE.get(d.resultado or 'dada', 'Dada') }}
+              {%- if d.motivo and MOTIVOS_DOSE.get(d.motivo) %} ({{ MOTIVOS_DOSE[d.motivo] }}){% endif %}
               {% if d.administrado_por %} · {{ d.administrado_por }}{% endif %}
               {% if d.observacoes %} · {{ d.observacoes }}{% endif %}</li>
             {% endfor %}
@@ -72,9 +78,7 @@
         {% endif %}
       </div>
       <div class="med-acoes">
-        <form method="POST" action="{{ url_for('administrar_dose', medicamento_id=m.id) }}">
-          <button type="submit" class="botao botao-secundario botao-pequeno"><svg class="ti" aria-hidden="true"><use href="#ti-check"/></svg> Registrar dose</button>
-        </form>
+        {{ registrar_dose(m.id, '', 'Registrar dose', 'botao-secundario', 'fc-' ~ m.id) }}
         <form method="POST" action="{{ url_for('excluir_medicamento', medicamento_id=m.id) }}"
               onsubmit="return confirm('Remover este medicamento?');">
           <button type="submit" class="btn-icone btn-icone-perigo" aria-label="Remover {{ m.nome }}" title="Remover medicamento">

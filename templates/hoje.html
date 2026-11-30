@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/_dose.html" import registrar_dose %}
 {% block titulo %}Hoje{% endblock %}
 
 {% block conteudo %}
@@ -92,13 +93,8 @@
             </span>
             <span class="pend-lado">
               <span class="selo selo-atencao">Sem registro</span>
-              <form method="POST" action="{{ url_for('administrar_dose', medicamento_id=a.med_id) }}">
-                <input type="hidden" name="horario_previsto" value="{{ hoje_iso }}T{{ a.horario }}:00">
-                <button type="submit" class="botao botao-secundario botao-pequeno"
-                        aria-label="Registrar dose de {{ a.medicamento }} das {{ a.horario }} para {{ a.paciente }}">
-                  <svg class="ti" aria-hidden="true"><use href="#ti-check"/></svg> Registrar
-                </button>
-              </form>
+              {{ registrar_dose(a.med_id, hoje_iso ~ 'T' ~ a.horario ~ ':00', 'Dada', 'botao-secundario',
+                                'hj-' ~ a.med_id ~ '-' ~ a.horario|replace(':', '')) }}
             </span>
           </li>
           {% endfor %}

@@ -17,6 +17,7 @@
       <div class="evo-corpo">
         <div class="med-nome">
           <strong>{{ e.profissional or 'Profissional não informado' }}</strong>
+          {%- if e.conta_nome and e.conta_nome != e.profissional %} <span class="txt-meta">· registrado na conta de {{ e.conta_nome }}</span>{% endif %}
           {% if e.especialidade %}<span class="selo selo-info">{{ e.especialidade }}</span>{% endif %}
         </div>
         <p class="evo-texto">{{ e.descricao }}</p>

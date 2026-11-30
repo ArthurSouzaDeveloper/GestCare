@@ -1066,3 +1066,24 @@ a.stat-card:hover { background: var(--superficie-afundada); }
 [data-direcao="A"] .nav-bottom-item { color: var(--menu-texto); }
 [data-direcao="A"] .nav-bottom-item.ativo { color: var(--menu-texto-forte); }
 [data-direcao="A"] .nav-bottom-item.ativo::before { background: var(--menu-destaque); }
+
+/* ══════════════════════════════════════════════════════════
+   Resultado da dose (Fase 2): "Dada" em um clique, recusada ou
+   não dada abrem o motivo logo abaixo, sem sair da página.
+   ══════════════════════════════════════════════════════════ */
+.dose-registro { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.dose-outro { min-width: 0; }
+.dose-outro > summary { cursor: pointer; list-style: none; }
+.dose-outro > summary::-webkit-details-marker { display: none; }
+.dose-outro[open] > summary { color: var(--texto); }
+/* Fica acima do .agenda-acoes form (flex) para os campos empilharem dentro do card. */
+.dose-outro > form.dose-outro-form {
+  margin-top: 8px; padding: 10px; display: grid; gap: 8px; width: 240px; max-width: 100%; min-width: 0;
+  background: var(--superficie); border: 1px solid var(--borda); border-radius: 10px;
+}
+.dose-outro-form .form-grupo { margin: 0; min-width: 0; }
+.dose-outro-form .form-input, .dose-outro-form .form-select { width: 100%; }
+/* Na Agenda o bloco inteiro ocupa a linha de ações do card. */
+.agenda-acoes .dose-registro { grid-area: 2 / 1; }
+.agenda-acoes .dose-outro, .agenda-acoes .dose-outro > form.dose-outro-form { width: 100%; }
+.agenda-acoes .dose-registro .botao { min-height: var(--alvo-toque); }

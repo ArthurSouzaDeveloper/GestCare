@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block titulo %}Agenda Diária{% endblock %}
+{% from "partials/_dose.html" import registrar_dose %}
 
 {% block conteudo %}
 <h1 class="titulo-pagina"><svg class="ti" aria-hidden="true"><use href="#ti-calendar"/></svg> Agenda do Dia</h1>
@@ -66,12 +67,8 @@
           {% endif %}
         </div>
         <div class="agenda-acoes">
-          <form method="POST"
-                action="{{ url_for('administrar_dose', medicamento_id=item.medicamento_id) }}">
-            <input type="hidden" name="horario_previsto" value="{{ horario }}">
-            <button type="submit" class="botao botao-primario botao-pequeno agenda-administrar"
-                   ><svg class="ti" aria-hidden="true"><use href="#ti-check"/></svg> Administrado</button>
-          </form>
+          {{ registrar_dose(item.medicamento_id, horario, 'Dada', 'botao-primario',
+                            'ag-' ~ item.medicamento_id ~ '-' ~ horario[:5]|replace(':', '')) }}
           <a href="{{ url_for('detalhe_paciente', paciente_id=item.paciente_id) }}"
              class="botao botao-secundario botao-pequeno agenda-ver"
              aria-label="Ver paciente {{ item.paciente }}" title="Ver paciente"><svg class="ti" aria-hidden="true"><use href="#ti-user"/></svg><span class="agenda-ver-texto">Ver paciente</span></a>

@@ -1,0 +1,53 @@
+{# Registro do resultado de uma dose. "Dada" é um clique; recusada ou não dada
+   abre o motivo. O sistema não deduz nada: horário sem registro continua sem registro. #}
+{% macro registrar_dose(medicamento_id, horario_previsto='', rotulo='Dada', classe='botao-primario', ident='') -%}
+{% set uid = ident or medicamento_id %}
+<div class="dose-registro">
+  <form method="POST" action="{{ url_for('administrar_dose', medicamento_id=medicamento_id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% if horario_previsto %}<input type="hidden" name="horario_previsto" value="{{ horario_previsto }}">{% endif %}
+    <input type="hidden" name="resultado" value="dada">
+    <button type="submit" class="botao {{ classe }} botao-pequeno"><svg class="ti" aria-hidden="true"><use href="#ti-check"/></svg> {{ rotulo }}</button>
+  </form>
+  <details class="dose-outro">
+    <summary class="botao botao-fantasma botao-pequeno">Não foi dada</summary>
+    <form method="POST" action="{{ url_for('administrar_dose', medicamento_id=medicamento_id) }}" class="dose-outro-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% if horario_previsto %}<input type="hidden" name="horario_previsto" value="{{ horario_previsto }}">{% endif %}
+      <div class="form-grupo">
+        <label class="form-label" for="res-{{ uid }}">O que aconteceu</label>
+        <select class="form-select" id="res-{{ uid }}" name="resultado">
+          <option value="recusada">Recusada pelo idoso</option>
+          <option value="nao_dada">Não foi dada</option>
+        </select>
+      </div>
+      <div class="form-grupo">
+        <label class="form-label" for="mot-{{ uid }}">Motivo <span class="form-obrigatorio">*</span></label>
+        <select class="form-select" id="mot-{{ uid }}" name="motivo" required>
+          {% for chave, texto in MOTIVOS_DOSE.items() %}<option value="{{ chave }}">{{ texto }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="form-grupo">
+        <label class="form-label" for="obs-{{ uid }}">Observação</label>
+        <input class="form-input" type="text" id="obs-{{ uid }}" name="observacoes" maxlength="200">
+      </div>
+      <button type="submit" class="botao botao-secundario botao-pequeno">Registrar</button>
+    </form>
+  </details>
+</div>
+{%- endmacro %}
+
+{# Selo do resultado de uma dose, para as listas da equipe. #}
+{% macro selo_dose(situacao, motivo='') -%}
+  {%- if situacao == 'dado' -%}
+    <span class="selo selo-ok">Dada</span>
+  {%- elif situacao == 'recusada' -%}
+    <span class="selo selo-atencao">Recusada{% if motivo and MOTIVOS_DOSE.get(motivo) %} · {{ MOTIVOS_DOSE[motivo] }}{% endif %}</span>
+  {%- elif situacao == 'nao_dada' -%}
+    <span class="selo selo-atencao">Não foi dada{% if motivo and MOTIVOS_DOSE.get(motivo) %} · {{ MOTIVOS_DOSE[motivo] }}{% endif %}</span>
+  {%- elif situacao == 'mais_tarde' -%}
+    <span class="selo selo-info">Mais tarde</span>
+  {%- else -%}
+    <span class="selo selo-atencao">Sem registro</span>
+  {%- endif -%}
+{%- endmacro %}

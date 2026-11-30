@@ -2,6 +2,8 @@
 {% macro situacao_dose(situacao) -%}
   {%- if situacao == 'dado' -%}
     <span class="fam-st fam-st-ok"><svg class="ti" aria-hidden="true"><use href="#ti-check"/></svg> Dado</span>
+  {%- elif situacao == 'nao_dada' -%}
+    <span class="fam-st fam-st-aviso"><svg class="ti" aria-hidden="true"><use href="#ti-info-circle"/></svg> Não foi dado</span>
   {%- elif situacao == 'mais_tarde' -%}
     <span class="fam-st fam-st-espera"><svg class="ti" aria-hidden="true"><use href="#ti-clock"/></svg> Mais tarde</span>
   {%- else -%}

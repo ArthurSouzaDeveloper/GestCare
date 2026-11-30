@@ -688,6 +688,24 @@ def init_db():
             if coluna.split()[0] not in colunas_pac:
                 cursor.execute(f'ALTER TABLE pacientes ADD COLUMN {coluna}')
 
+        # Resultado de cada dose: antes o sistema só guardava dose dada, então
+        # recusa e dose não dada ficavam iguais a "sem registro". Colunas novas e
+        # opcionais; as doses antigas valem como dadas, que é o que elas eram.
+        colunas_doses = [r[1] for r in cursor.execute(
+            "PRAGMA table_info(doses_administradas)").fetchall()]
+        for coluna in ('resultado TEXT', 'motivo TEXT', 'registrado_por_id INTEGER'):
+            if coluna.split()[0] not in colunas_doses:
+                cursor.execute(f'ALTER TABLE doses_administradas ADD COLUMN {coluna}')
+        cursor.execute("UPDATE doses_administradas SET resultado = 'dada' WHERE resultado IS NULL")
+
+        # Autoria por conta: o nome digitado continua sendo quem fez o atendimento
+        # ou recebeu a visita; estas colunas guardam qual conta registrou.
+        for tabela in ('evolucoes_medicas', 'visitas'):
+            existentes = [r[1] for r in cursor.execute(f'PRAGMA table_info({tabela})').fetchall()]
+            for coluna in ('conta_id INTEGER', 'conta_nome TEXT'):
+                if coluna.split()[0] not in existentes:
+                    cursor.execute(f'ALTER TABLE {tabela} ADD COLUMN {coluna}')
+
         # Histórico de alterações: cada exclusão de registro clínico, desligamento
         # e reativação guarda quem fez, quando e uma cópia do que existia.
         # Sem FK: o histórico precisa sobreviver ao registro que descreve.
@@ -1690,12 +1708,52 @@ def _abrir_portal(conn):
     return dados, None
 
 
+def _casar_doses(horarios, registros):
+    """Devolve, para cada horário previsto, a dose registrada que corresponde a ele.
+
+    Primeiro casa pelo horário que a própria dose traz; o que não casar preenche,
+    em ordem, os horários que sobraram (doses registradas pela ficha do paciente
+    não apontam para um horário). Lista do mesmo tamanho de horarios, com None
+    onde não há registro nenhum."""
+    por_horario, sobrando = {}, []
+    for r in registros:
+        hora = r['hora']
+        if hora in horarios and hora not in por_horario:
+            por_horario[hora] = r
+        else:
+            sobrando.append(r)
+    saida = []
+    for h in horarios:
+        registro = por_horario.get(h)
+        if registro is None and sobrando:
+            registro = sobrando.pop(0)
+        saida.append(registro)
+    return saida
+
+
+def _situacao_da_dose(registro):
+    """Resultado guardado da dose. Linha antiga, sem resultado, é dose dada."""
+    resultado = (registro['resultado'] if 'resultado' in registro.keys() else None) or 'dada'
+    return {'dada': 'dado', 'recusada': 'recusada', 'nao_dada': 'nao_dada'}.get(resultado, 'dado')
+
+
+def _dose_para_familia(dose):
+    """O portal da família não diz que o idoso recusou: mostra 'não foi dado'.
+
+    Decisão de produto do Arthur em aberto. Para a família passar a ver a recusa,
+    basta apagar este tratamento e deixar a situação chegar ao template."""
+    if dose.get('situacao') == 'recusada':
+        return {**dose, 'situacao': 'nao_dada', 'motivo': ''}
+    return dose
+
+
 def _remedios_do_paciente(conn, paciente_id, agora=None):
     """Remédios ativos com horários, situação das doses de hoje e fim do antibiótico.
 
-    As doses do dia são casadas por ordem: a 1ª dose registrada hoje cobre o 1º horário do remédio,
-    a 2ª cobre o 2º, e assim por diante. Horário que já passou sem registro aparece como
-    'sem_registro' (o sistema só guarda doses dadas, então não afirma que a dose foi pulada)."""
+    Cada dose registrada hoje é casada com o horário previsto que ela traz. O que não casar
+    por horário preenche, em ordem, os horários que sobraram (é o caso das doses registradas
+    pela ficha, que não apontam para um horário). Horário que já passou sem nenhum registro
+    aparece como 'sem_registro': o sistema não afirma que a dose foi pulada."""
     agora = agora or datetime.now()
     hoje = agora.strftime('%Y-%m-%d')
     hora_agora = agora.strftime('%H:%M')
@@ -1708,18 +1766,20 @@ def _remedios_do_paciente(conn, paciente_id, agora=None):
             'SELECT horario FROM horarios_medicamento WHERE medicamento_id = ? ORDER BY horario',
             (m['id'],)).fetchall()]
         registradas = conn.execute(
-            'SELECT administrado_por FROM doses_administradas '
+            'SELECT administrado_por, resultado, motivo, substr(horario_previsto, 12, 5) AS hora '
+            'FROM doses_administradas '
             'WHERE medicamento_id = ? AND substr(horario_previsto, 1, 10) = ? '
             'ORDER BY horario_previsto, id', (m['id'], hoje)).fetchall()
         doses = []
-        for i, h in enumerate(horarios):
-            if i < len(registradas):
-                doses.append({'horario': h, 'situacao': 'dado',
-                              'por': registradas[i]['administrado_por'] or ''})
+        for h, registro in zip(horarios, _casar_doses(horarios, registradas)):
+            if registro is not None:
+                doses.append({'horario': h, 'situacao': _situacao_da_dose(registro),
+                              'motivo': registro['motivo'] or '',
+                              'por': registro['administrado_por'] or ''})
             elif h > hora_agora:
-                doses.append({'horario': h, 'situacao': 'mais_tarde', 'por': ''})
+                doses.append({'horario': h, 'situacao': 'mais_tarde', 'motivo': '', 'por': ''})
             else:
-                doses.append({'horario': h, 'situacao': 'sem_registro', 'por': ''})
+                doses.append({'horario': h, 'situacao': 'sem_registro', 'motivo': '', 'por': ''})
         med['horarios'] = horarios
         med['doses_hoje'] = doses
         med['dias_restantes'] = None
@@ -1744,7 +1804,8 @@ def painel_responsavel():
         pid = paciente['id']
         remedios = _remedios_do_paciente(conn, pid)
         doses_hoje = sorted(
-            ({'nome': r['nome'], 'dosagem': r['dosagem'], **d} for r in remedios for d in r['doses_hoje']),
+            ({'nome': r['nome'], 'dosagem': r['dosagem'], **_dose_para_familia(d)}
+             for r in remedios for d in r['doses_hoje']),
             key=lambda d: (d['horario'], d['nome']))
         anotacoes = conn.execute(
             'SELECT * FROM evolucoes_medicas WHERE paciente_id = ? ORDER BY data_evolucao DESC, id DESC LIMIT 2',
@@ -1771,6 +1832,8 @@ def familia_saude():
             return resposta
         pid = paciente['id']
         remedios = _remedios_do_paciente(conn, pid)
+        for r in remedios:
+            r['doses_hoje'] = [_dose_para_familia(d) for d in r['doses_hoje']]
         condicoes = conn.execute(
             'SELECT * FROM condicoes WHERE paciente_id = ? ORDER BY data_diagnostico DESC', (pid,)).fetchall()
         dieta = conn.execute('SELECT * FROM comorbidades_dieta WHERE paciente_id = ?', (pid,)).fetchone()
@@ -2524,11 +2587,14 @@ def detalhe_paciente(paciente_id):
             ).fetchall()
             med_dict['ultimas_doses'] = [dict(d) for d in ultimas_doses]
 
-            doses_hoje = conn.execute('''
-                SELECT COUNT(*) as total FROM doses_administradas
+            contagem = conn.execute('''
+                SELECT COALESCE(resultado, 'dada') AS resultado, COUNT(*) AS total
+                FROM doses_administradas
                 WHERE medicamento_id = ? AND substr(horario_previsto, 1, 10) = ?
-            ''', (m['id'], date.today().isoformat())).fetchone()['total']
-            med_dict['doses_hoje'] = doses_hoje
+                GROUP BY COALESCE(resultado, 'dada')
+            ''', (m['id'], date.today().isoformat())).fetchall()
+            med_dict['doses_hoje'] = sum(c['total'] for c in contagem)
+            med_dict['resultados_hoje'] = {c['resultado']: c['total'] for c in contagem}
 
             if med_dict.get('eh_antibiotico') and med_dict.get('data_fim_tratamento'):
                 try:
@@ -2791,6 +2857,26 @@ MOTIVOS_DESLIGAMENTO = {
 }
 app.jinja_env.globals['MOTIVOS_DESLIGAMENTO'] = MOTIVOS_DESLIGAMENTO
 
+# Resultado de cada dose. O sistema nunca deduz um resultado: ele só guarda o que
+# a equipe registrou. Horário sem registro continua aparecendo como sem registro.
+RESULTADOS_DOSE = {
+    'dada': 'Dada',
+    'recusada': 'Recusada pelo idoso',
+    'nao_dada': 'Não foi dada',
+}
+MOTIVOS_DOSE = {
+    'recusou': 'Recusou tomar',
+    'dormindo': 'Estava dormindo',
+    'ausente': 'Não estava na casa',
+    'vomitou': 'Vomitou ou não conseguiu engolir',
+    'sem_estoque': 'Remédio em falta',
+    'orientacao': 'Orientação do profissional de saúde',
+    'internado': 'Internado no hospital',
+    'outro': 'Outro motivo',
+}
+app.jinja_env.globals['RESULTADOS_DOSE'] = RESULTADOS_DOSE
+app.jinja_env.globals['MOTIVOS_DOSE'] = MOTIVOS_DOSE
+
 
 @app.route('/paciente/<int:paciente_id>/excluir', methods=['POST'])
 @login_obrigatorio
@@ -2992,6 +3078,16 @@ def excluir_medicamento(medicamento_id):
 def administrar_dose(medicamento_id):
     dados = request.form
     administrado_por = session.get('usuario_nome', dados.get('administrado_por', ''))
+    resultado = (dados.get('resultado') or 'dada').strip()
+    if resultado not in RESULTADOS_DOSE:
+        flash('Escolha o que aconteceu com a dose.', 'erro')
+        return redirect(request.referrer or url_for('index'))
+    motivo = (dados.get('motivo') or '').strip() or None
+    if resultado == 'nao_dada' and motivo not in MOTIVOS_DOSE:
+        flash('Para uma dose que não foi dada, diga o motivo.', 'erro')
+        return redirect(request.referrer or url_for('index'))
+    if resultado == 'dada':
+        motivo = None
     with get_db() as conn:
         med = conn.execute('''
             SELECT m.paciente_id FROM medicamentos m
@@ -3003,15 +3099,21 @@ def administrar_dose(medicamento_id):
             return redirect(url_for('index'))
         conn.execute('''
             INSERT INTO doses_administradas
-                (medicamento_id, horario_previsto, administrado_por, observacoes)
-            VALUES (?, ?, ?, ?)
+                (medicamento_id, horario_previsto, administrado_por, observacoes,
+                 resultado, motivo, registrado_por_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
         ''', (
             medicamento_id,
             normalizar_horario_previsto(dados.get('horario_previsto')),
-            administrado_por, dados.get('observacoes')
+            administrado_por, dados.get('observacoes'),
+            resultado, motivo, session.get('usuario_id')
         ))
-    flash(f'Dose registrada por {administrado_por}!', 'sucesso')
-    return redirect(url_for('detalhe_paciente', paciente_id=med['paciente_id']))
+    if resultado == 'dada':
+        flash(f'Dose registrada por {administrado_por}!', 'sucesso')
+    else:
+        complemento = f' · {MOTIVOS_DOSE[motivo]}' if motivo in MOTIVOS_DOSE else ''
+        flash(f'{RESULTADOS_DOSE[resultado]} · registrado por {administrado_por}{complemento}.', 'sucesso')
+    return redirect(request.referrer or url_for('detalhe_paciente', paciente_id=med['paciente_id']))
 
 
 # ============================================================================
@@ -3170,12 +3272,14 @@ def nova_evolucao(paciente_id):
             return redirect(url_for('index'))
         conn.execute('''
             INSERT INTO evolucoes_medicas
-                (paciente_id, data_evolucao, profissional, especialidade, descricao)
-            VALUES (?, ?, ?, ?, ?)
+                (paciente_id, data_evolucao, profissional, especialidade, descricao,
+                 conta_id, conta_nome)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
         ''', (
             paciente_id, dados.get('data_evolucao') or date.today().isoformat(),
             dados.get('profissional') or session.get('usuario_nome', ''),
-            dados.get('especialidade'), dados.get('descricao')
+            dados.get('especialidade'), dados.get('descricao'),
+            session.get('usuario_id'), session.get('usuario_nome', '')
         ))
     flash('Evolução médica registrada com sucesso!', 'sucesso')
     return redirect(url_for('listar_evolucoes', paciente_id=paciente_id))
@@ -3226,13 +3330,15 @@ def nova_visita(paciente_id):
         conn.execute('''
             INSERT INTO visitas
                 (paciente_id, visitante_nome, visitante_parentesco,
-                 data_visita, hora_entrada, hora_saida, observacoes, registrado_por)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                 data_visita, hora_entrada, hora_saida, observacoes, registrado_por,
+                 conta_id, conta_nome)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ''', (
             paciente_id, dados.get('visitante_nome'), dados.get('visitante_parentesco'),
             dados.get('data_visita'), dados.get('hora_entrada') or None,
             dados.get('hora_saida') or None, dados.get('observacoes'),
-            session.get('usuario_nome', '')
+            session.get('usuario_nome', ''),
+            session.get('usuario_id'), session.get('usuario_nome', '')
         ))
     flash('Visita registrada com sucesso!', 'sucesso')
     return redirect(url_for('listar_visitas', paciente_id=paciente_id))
@@ -3857,11 +3963,14 @@ def _doses_sem_registro(conn, casa, agora=None, janela_proximas_h=2):
         limite_atraso = ''
     if (agora + timedelta(hours=janela_proximas_h)).date() != agora.date():
         limite_proximas = '23:59'
-    feitas = {r[0]: r[1] for r in conn.execute(
-        'SELECT d.medicamento_id, COUNT(*) FROM doses_administradas d '
-        'JOIN medicamentos m ON m.id = d.medicamento_id JOIN pacientes p ON p.id = m.paciente_id '
-        'WHERE p.casa_id = ? AND substr(d.horario_previsto, 1, 10) = ? GROUP BY d.medicamento_id',
-        (casa, hoje)).fetchall()}
+    registros = {}
+    for r in conn.execute(
+            'SELECT d.medicamento_id AS mid, substr(d.horario_previsto, 12, 5) AS hora '
+            'FROM doses_administradas d '
+            'JOIN medicamentos m ON m.id = d.medicamento_id JOIN pacientes p ON p.id = m.paciente_id '
+            'WHERE p.casa_id = ? AND substr(d.horario_previsto, 1, 10) = ? '
+            'ORDER BY d.horario_previsto, d.id', (casa, hoje)).fetchall():
+        registros.setdefault(r['mid'], []).append(r)
     linhas = conn.execute(
         'SELECT m.id AS med_id, m.nome AS medicamento, m.dosagem, h.horario, '
         'p.id AS paciente_id, p.nome AS paciente, p.quarto '
@@ -3869,13 +3978,18 @@ def _doses_sem_registro(conn, casa, agora=None, janela_proximas_h=2):
         'JOIN pacientes p ON p.id = m.paciente_id '
         'WHERE m.ativo = 1 AND p.ativo = 1 AND p.casa_id = ? '
         'ORDER BY m.id, h.horario', (casa,)).fetchall()
-    atrasadas, proximas, posicao = [], [], {}
+    horarios_med = {}
     for r in linhas:
-        i = posicao.get(r['med_id'], 0)
-        posicao[r['med_id']] = i + 1
-        if i < feitas.get(r['med_id'], 0):
-            continue  # já coberta por uma dose registrada
+        horarios_med.setdefault(r['med_id'], []).append((r['horario'] or '')[:5])
+    cobertos = {}
+    for med_id, horarios in horarios_med.items():
+        cobertos[med_id] = {h for h, registro in zip(horarios, _casar_doses(horarios, registros.get(med_id, [])))
+                            if registro is not None}
+    atrasadas, proximas = [], []
+    for r in linhas:
         h = (r['horario'] or '')[:5]
+        if h in cobertos.get(r['med_id'], ()):
+            continue  # já tem uma dose registrada para este horário
         item = dict(r)
         item['horario'] = h
         if h <= limite_atraso:
@@ -3944,7 +4058,11 @@ def hoje():
                    date(quando, 'localtime') = date('now', 'localtime') AS eh_hoje
             FROM (
               SELECT 'dose' AS tipo, d.horario_administrado AS quando, d.administrado_por AS quem,
-                     m.nome || COALESCE(' ' || m.dosagem, '') AS oque, p.id AS paciente_id, p.nome AS paciente
+                     m.nome || COALESCE(' ' || m.dosagem, '')
+                       || CASE COALESCE(d.resultado, 'dada')
+                            WHEN 'recusada' THEN ' (recusada)'
+                            WHEN 'nao_dada' THEN ' (não foi dada)'
+                            ELSE '' END AS oque, p.id AS paciente_id, p.nome AS paciente
               FROM doses_administradas d JOIN medicamentos m ON m.id = d.medicamento_id
               JOIN pacientes p ON p.id = m.paciente_id WHERE p.casa_id = ?
               UNION ALL
