@@ -4,7 +4,7 @@
 {% block conteudo %}
 <div class="fileira-entre esp-y-6">
   <div>
-    <h1 class="titulo-pagina"><svg class="ti" aria-hidden="true"><use href="#ti-building-community"/></svg> Casas Cadastradas</h1>
+    <h1 class="titulo-pagina">Casas Cadastradas</h1>
     <p class="subtitulo">Gerencie as instituições que usam o GestCare</p>
   </div>
   <a href="{{ url_for('nova_casa') }}" class="botao botao-primario">+ Nova Casa</a>
@@ -30,7 +30,7 @@
           <code id="link-{{ c.id }}" style="font-size:.78rem;background:var(--cor-fundo);border:1px solid var(--cor-borda);border-radius:6px;padding:2px 8px;color:var(--cor-primaria)">{{ request.host_url.rstrip('/') }}/entrar/{{ c.slug }}</code>
           <button type="button" onclick="copiarLink('{{ c.id }}', '{{ request.host_url.rstrip('/') }}/entrar/{{ c.slug }}')"
                   class="botao botao-secundario botao-pequeno" style="font-size:.75rem;padding:2px 10px">
-            <svg class="ti" aria-hidden="true"><use href="#ti-copy"/></svg> Copiar
+            Copiar
           </button>
         </div>
         {% endif %}

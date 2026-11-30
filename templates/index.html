@@ -55,10 +55,10 @@
   {% if total_casa %}
   <div class="pagina-acoes">
     <a href="{{ url_for('agenda_diaria') }}" class="botao botao-secundario">
-      <svg class="ti" aria-hidden="true"><use href="#ti-calendar"/></svg> Agenda do dia
+      Agenda do dia
     </a>
     <a href="{{ url_for('novo_paciente') }}" class="botao botao-primario">
-      <svg class="ti" aria-hidden="true"><use href="#ti-user-plus"/></svg> Cadastrar paciente
+      Cadastrar paciente
     </a>
   </div>
   {% endif %}
@@ -116,7 +116,7 @@
 <div class="fileira-entre painel-rodape">
   <p class="filtro-resumo" id="filtro-resumo" role="status" aria-live="polite">{{ total }} de {{ total_casa }} paciente{{ 's' if total_casa != 1 }}</p>
   <a class="filtro-limpar" href="{{ url_for('index') }}">
-    <svg class="ti" aria-hidden="true"><use href="#ti-filter-off"/></svg> Limpar filtros
+    Limpar filtros
   </a>
 </div>
 {% endif %}
@@ -189,7 +189,7 @@
       Os {{ total_casa }} pacientes da casa continuam cadastrados: o filtro é que não encontrou ninguém.
     </p>
     <a class="botao botao-secundario" href="{{ url_for('index') }}">
-      <svg class="ti" aria-hidden="true"><use href="#ti-filter-off"/></svg> Limpar filtros
+      Limpar filtros
     </a>
   </div>
 {% endif %}
@@ -203,7 +203,7 @@
       Cadastre o primeiro morador para registrar medicamentos, exames e evoluções.
     </p>
     <a href="{{ url_for('novo_paciente') }}" class="botao botao-primario">
-      <svg class="ti" aria-hidden="true"><use href="#ti-user-plus"/></svg> Cadastrar paciente
+      Cadastrar paciente
     </a>
   </div>
 {% endif %}

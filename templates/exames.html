@@ -5,7 +5,7 @@
 {% from 'partials/_paciente_topo.html' import morador_topo %}
 {% call morador_topo(paciente, 'exames') %}
   <button type="button" class="botao botao-primario" onclick="abrirModal('modal-exame')">
-    <svg class="ti" aria-hidden="true"><use href="#ti-plus"/></svg> Novo exame</button>
+    Novo exame</button>
 {% endcall %}
 
 {% if exames %}
@@ -31,11 +31,11 @@
         {% elif e.valores_referencia %}
         <p class="txt-meta">Referência: {{ e.valores_referencia }}</p>
         {% endif %}
-        {% if e.observacoes %}<p class="med-instrucao"><svg class="ti" aria-hidden="true"><use href="#ti-lock"/></svg> Nota interna: {{ e.observacoes }}</p>{% endif %}
-        {% if e.observacao_familia %}<p class="med-instrucao"><svg class="ti" aria-hidden="true"><use href="#ti-users"/></svg> Recado para a família: {{ e.observacao_familia }}</p>{% endif %}
+        {% if e.observacoes %}<p class="med-instrucao">Nota interna: {{ e.observacoes }}</p>{% endif %}
+        {% if e.observacao_familia %}<p class="med-instrucao">Recado para a família: {{ e.observacao_familia }}</p>{% endif %}
         {% if e.arquivo_nome %}
         <a href="{{ url_for('servir_exame', nome_arquivo=e.arquivo_nome) }}" target="_blank" class="link-acao">
-          <svg class="ti" aria-hidden="true"><use href="#ti-paperclip"/></svg> Ver documento anexado</a>
+          Ver documento anexado</a>
         {% endif %}
       </div>
       <form method="POST" action="{{ url_for('excluir_exame', exame_id=e.id) }}"
@@ -53,7 +53,7 @@
     <h2 class="vazio-titulo">Nenhum exame registrado</h2>
     <p class="vazio-texto">Registre os resultados de exames médicos do paciente.</p>
     <button class="botao botao-primario" onclick="abrirModal('modal-exame')">
-      <svg class="ti" aria-hidden="true"><use href="#ti-plus"/></svg> Registrar o primeiro exame
+      Registrar o primeiro exame
     </button>
   </div>
 {% endif %}
@@ -104,12 +104,12 @@
                   placeholder="Notas internas da equipe. A família não vê este campo."></textarea>
       </div>
       <div class="form-grupo">
-        <label class="form-label"><svg class="ti" aria-hidden="true"><use href="#ti-users"/></svg> Recado para a família</label>
+        <label class="form-label">Recado para a família</label>
         <textarea name="observacao_familia" class="form-textarea" rows="2"
                   placeholder="Aparece no portal do responsável junto com o resultado. Ex: repetir em 30 dias, jejum de 8h."></textarea>
       </div>
       <div class="form-grupo">
-        <label class="form-label"><svg class="ti" aria-hidden="true"><use href="#ti-paperclip"/></svg> Anexar Documento</label>
+        <label class="form-label">Anexar Documento</label>
         <input type="file" name="arquivo" class="form-input" accept=".pdf,.png,.jpg,.jpeg,.webp">
         <small class="txt-apoio">Formatos aceitos: PDF, JPG, PNG, WEBP</small>
       </div>

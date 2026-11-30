@@ -4,7 +4,7 @@
 {% block conteudo %}
 <div class="fileira-entre esp-y-6">
   <div>
-    <h1 class="titulo-pagina"><svg class="ti" aria-hidden="true"><use href="#ti-user"/></svg> Meu Perfil</h1>
+    <h1 class="titulo-pagina">Meu Perfil</h1>
     <p class="subtitulo">Atualize seus dados de acesso</p>
   </div>
 </div>
@@ -37,12 +37,12 @@
     {% if casa %}
     <hr class="divisor">
     <div class="form-grupo">
-      <label class="form-label" for="nome_casa"><svg class="ti" aria-hidden="true"><use href="#ti-building-community"/></svg> Nome da Casa</label>
+      <label class="form-label" for="nome_casa">Nome da Casa</label>
       <input type="text" id="nome_casa" name="nome_casa" class="form-input" required value="{{ casa.nome }}">
       <small class="txt-apoio">Esse nome aparece para toda a sua equipe e para os responsáveis.</small>
     </div>
     <div class="form-grupo">
-      <label class="form-label" for="contato_privacidade"><svg class="ti" aria-hidden="true"><use href="#ti-shield-check"/></svg> Contato para privacidade (LGPD)</label>
+      <label class="form-label" for="contato_privacidade">Contato para privacidade (LGPD)</label>
       <input type="text" id="contato_privacidade" name="contato_privacidade" class="form-input" maxlength="200"
              value="{{ casa.contato_privacidade or '' }}" placeholder="Ex.: Maria Souza — privacidade@suacasa.com.br">
       <small class="txt-apoio">Nome e e-mail ou telefone do encarregado de dados da casa. Aparece no termo que os responsáveis aceitam.</small>
@@ -79,7 +79,7 @@
   </form>
 </div>
 <div class="secao secao-estreita esp-y-6">
-  <h2 class="secao-titulo"><svg class="ti" aria-hidden="true"><use href="#ti-user-off"/></svg> Excluir minha conta</h2>
+  <h2 class="secao-titulo">Excluir minha conta</h2>
   {% if impedimento_exclusao %}
   <p class="txt-meta">{{ impedimento_exclusao }}</p>
   {% else %}
@@ -95,7 +95,7 @@
     {% endif %}
   </p>
   <details class="ficha-remover">
-    <summary class="botao botao-fantasma botao-pequeno txt-risco"><svg class="ti" aria-hidden="true"><use href="#ti-trash"/></svg> Quero excluir minha conta</summary>
+    <summary class="botao botao-fantasma botao-pequeno txt-risco">Quero excluir minha conta</summary>
     <form method="POST" action="{{ url_for('excluir_minha_conta') }}"
           onsubmit="return confirm('Tem certeza que quer excluir sua conta? Você sai do sistema agora.');">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

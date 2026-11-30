@@ -4,7 +4,7 @@
 {% block conteudo %}
 <div class="pagina-cabecalho">
   <div class="pagina-cabecalho-texto">
-    <h1 class="titulo-pagina"><svg class="ti" aria-hidden="true"><use href="#ti-user-off"/></svg> Residentes desligados</h1>
+    <h1 class="titulo-pagina">Residentes desligados</h1>
     <p class="subtitulo">{{ pacientes|length }} cadastro{{ 's' if pacientes|length != 1 }} guardado{{ 's' if pacientes|length != 1 }}. Nada aqui foi apagado: a ficha, os remédios e os registros continuam no sistema.</p>
   </div>
   <a href="{{ url_for('index') }}" class="botao botao-secundario">← Residentes</a>
@@ -31,7 +31,7 @@
         <a class="botao botao-secundario botao-pequeno" href="{{ url_for('historico_alteracoes', paciente=p.id) }}">Histórico</a>
         <form method="POST" action="{{ url_for('reativar_paciente', paciente_id=p.id) }}"
               onsubmit="return confirm('Reativar {{ p.nome|e }}? Ele volta para a lista de residentes, com remédios e horários como estavam.');">
-          <button type="submit" class="botao botao-secundario botao-pequeno"><svg class="ti" aria-hidden="true"><use href="#ti-restore"/></svg> Reativar</button>
+          <button type="submit" class="botao botao-secundario botao-pequeno">Reativar</button>
         </form>
       </div>
     </div>

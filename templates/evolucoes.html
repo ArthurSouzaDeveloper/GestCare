@@ -5,7 +5,7 @@
 {% from 'partials/_paciente_topo.html' import morador_topo %}
 {% call morador_topo(paciente, 'evolucoes') %}
   <button type="button" class="botao botao-primario" onclick="abrirModal('modal-evolucao')">
-    <svg class="ti" aria-hidden="true"><use href="#ti-plus"/></svg> Nova evolução</button>
+    Nova evolução</button>
 {% endcall %}
 
 {% if evolucoes %}
@@ -36,7 +36,7 @@
     <h2 class="vazio-titulo">Nenhuma evolução registrada</h2>
     <p class="vazio-texto">Registre a evolução clínica do paciente ao longo do tempo.</p>
     <button class="botao botao-primario" onclick="abrirModal('modal-evolucao')">
-      <svg class="ti" aria-hidden="true"><use href="#ti-plus"/></svg> Registrar a primeira evolução
+      Registrar a primeira evolução
     </button>
   </div>
 {% endif %}
