@@ -1796,7 +1796,7 @@ def _situacao_da_dose(registro):
 
 
 def _dose_para_familia(dose):
-    """O portal da família não diz que o idoso recusou: mostra 'não foi dado'.
+    """O portal da família não diz que o idoso recusou: mostra 'não administrada'.
 
     Decisão de produto do Arthur em aberto. Para a família passar a ver a recusa,
     basta apagar este tratamento e deixar a situação chegar ao template."""
@@ -2920,9 +2920,9 @@ app.jinja_env.globals['MOTIVOS_DESLIGAMENTO'] = MOTIVOS_DESLIGAMENTO
 # Resultado de cada dose. O sistema nunca deduz um resultado: ele só guarda o que
 # a equipe registrou. Horário sem registro continua aparecendo como sem registro.
 RESULTADOS_DOSE = {
-    'dada': 'Dada',
+    'dada': 'Administrada',
     'recusada': 'Recusada pelo idoso',
-    'nao_dada': 'Não foi dada',
+    'nao_dada': 'Não administrada',
 }
 MOTIVOS_DOSE = {
     'recusou': 'Recusou tomar',
@@ -3148,7 +3148,7 @@ def administrar_dose(medicamento_id):
         return redirect(request.referrer or url_for('index'))
     motivo = (dados.get('motivo') or '').strip() or None
     if resultado == 'nao_dada' and motivo not in MOTIVOS_DOSE:
-        flash('Para uma dose que não foi dada, diga o motivo.', 'erro')
+        flash('Para uma dose que não foi administrada, diga o motivo.', 'erro')
         return redirect(request.referrer or url_for('index'))
     if resultado == 'dada':
         motivo = None
@@ -4201,7 +4201,7 @@ def hoje():
                      m.nome || COALESCE(' ' || m.dosagem, '')
                        || CASE COALESCE(d.resultado, 'dada')
                             WHEN 'recusada' THEN ' (recusada)'
-                            WHEN 'nao_dada' THEN ' (não foi dada)'
+                            WHEN 'nao_dada' THEN ' (não administrada)'
                             ELSE '' END AS oque, p.id AS paciente_id, p.nome AS paciente
               FROM doses_administradas d JOIN medicamentos m ON m.id = d.medicamento_id
               JOIN pacientes p ON p.id = m.paciente_id WHERE p.casa_id = ?

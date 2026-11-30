@@ -111,9 +111,9 @@
             </span>
             <span class="pend-lado">
               <span class="selo selo-atencao">Sem registro</span>
-              {{ registrar_dose(a.med_id, hoje_iso ~ 'T' ~ a.horario ~ ':00', 'Dada', 'botao-secundario',
+              {{ registrar_dose(a.med_id, hoje_iso ~ 'T' ~ a.horario ~ ':00', 'Administrada', 'botao-secundario',
                                 'hj-' ~ a.med_id ~ '-' ~ a.horario|replace(':', ''),
-                                'Registrar dose de ' ~ a.medicamento ~ ' das ' ~ a.horario ~ ' para ' ~ a.paciente ~ ' como dada') }}
+                                'Registrar dose de ' ~ a.medicamento ~ ' das ' ~ a.horario ~ ' para ' ~ a.paciente ~ ' como administrada') }}
             </span>
           </li>
           {% endfor %}

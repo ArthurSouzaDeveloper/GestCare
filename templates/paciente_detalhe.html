@@ -86,7 +86,7 @@
           <ul>
             {% for d in m.ultimas_doses %}
             <li><span class="num">{{ d.horario_administrado[:16]|replace('T', ' ') if d.horario_administrado else '—' }}</span>
-              · {{ RESULTADOS_DOSE.get(d.resultado or 'dada', 'Dada') }}
+              · {{ RESULTADOS_DOSE.get(d.resultado or 'dada', 'Administrada') }}
               {%- if d.motivo and MOTIVOS_DOSE.get(d.motivo) %} ({{ MOTIVOS_DOSE[d.motivo] }}){% endif %}
               {% if d.administrado_por %} · {{ d.administrado_por }}{% endif %}
               {% if d.observacoes %} · {{ d.observacoes }}{% endif %}</li>
