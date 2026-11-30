@@ -4,12 +4,14 @@
   <div class="dado-valor form-opcao-rotulo">{{ texto }}</div>
   <p class="txt-meta">Isto foi digitado como texto solto. As doenças agora ficam em
     <a class="link-acao" href="#condicoes">Condições e doenças</a>, uma por uma.</p>
+{% if pode('editar_ficha_clinica') %}
   <form method="POST" action="{{ url_for('importar_condicoes', paciente_id=paciente_id) }}"
         onsubmit="return confirm('Criar uma condição para cada item desta anotação e tirar o texto da ficha?');">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="origem" value="{{ origem }}">
     <button type="submit" class="botao botao-secundario botao-pequeno">Mover para Condições</button>
   </form>
+{% endif %}
 {%- endmacro %}
 {% from "partials/_dose.html" import registrar_dose %}
 {% block titulo %}{{ paciente.nome }}{% endblock %}
@@ -19,10 +21,14 @@
 {% set eh_admin = session.get('usuario_perfil') == 'admin' %}
 
 {% call morador_topo(paciente, 'ficha', foto_rosto, {'evolucoes': total_evolucoes, 'exames': total_exames, 'visitas': total_visitas}) %}
+  {% if pode('cadastrar_residente') %}
   <a href="{{ url_for('editar_paciente', paciente_id=paciente.id) }}" class="botao botao-secundario">
     Editar cadastro</a>
+  {% endif %}
+  {% if pode('prescrever_medicamento') %}
   <button type="button" class="botao botao-primario" onclick="abrirModal('modal-medicamento')">
     Medicamento</button>
+  {% endif %}
 {% endcall %}
 
 <div class="ficha-grade">
@@ -41,8 +47,8 @@
 <section class="secao secao-lista" id="medicamentos" aria-labelledby="h-med">
   <div class="secao-cabecalho">
     <h2 class="secao-titulo" id="h-med">Medicamentos <span class="contador">{{ medicamentos|length }}</span></h2>
-    <button class="botao botao-secundario botao-pequeno" onclick="abrirModal('modal-medicamento')">
-      Adicionar</button>
+    {% if pode('prescrever_medicamento') %}<button class="botao botao-secundario botao-pequeno" onclick="abrirModal('modal-medicamento')">
+      Adicionar</button>{% endif %}
   </div>
   {% if medicamentos %}
   <ul class="med-lista">
@@ -91,11 +97,13 @@
       </div>
       <div class="med-acoes">
         {{ registrar_dose(m.id, '', 'Registrar dose', 'botao-secundario', 'fc-' ~ m.id) }}
+{% if pode('prescrever_medicamento') %}
         <form method="POST" action="{{ url_for('excluir_medicamento', medicamento_id=m.id) }}"
               onsubmit="return confirm('Remover este medicamento?');">
           <button type="submit" class="btn-icone btn-icone-perigo" aria-label="Remover {{ m.nome }}" title="Remover medicamento">
             <svg class="ti" aria-hidden="true"><use href="#ti-trash"/></svg></button>
         </form>
+{% endif %}
       </div>
     </li>
     {% endfor %}
@@ -109,8 +117,8 @@
 <section class="secao secao-lista" id="condicoes" aria-labelledby="h-cond">
   <div class="secao-cabecalho">
     <h2 class="secao-titulo" id="h-cond">Condições e doenças</h2>
-    <button class="botao botao-secundario botao-pequeno" onclick="abrirModal('modal-condicao')">
-      Adicionar</button>
+    {% if pode('editar_ficha_clinica') %}<button class="botao botao-secundario botao-pequeno" onclick="abrirModal('modal-condicao')">
+      Adicionar</button>{% endif %}
   </div>
   {% if condicoes %}
   <ul class="med-lista">
@@ -124,11 +132,13 @@
         {% if c.data_diagnostico %}<p class="txt-meta">Diagnóstico em <span class="num">{{ c.data_diagnostico|data_br }}</span></p>{% endif %}
       </div>
       <div class="med-acoes">
+{% if pode('editar_ficha_clinica') %}
         <form method="POST" action="{{ url_for('excluir_condicao', condicao_id=c.id) }}"
               onsubmit="return confirm('Remover esta condição?');">
           <button type="submit" class="btn-icone btn-icone-perigo" aria-label="Remover {{ c.nome }}" title="Remover condição">
             <svg class="ti" aria-hidden="true"><use href="#ti-trash"/></svg></button>
         </form>
+{% endif %}
       </div>
     </li>
     {% endfor %}
@@ -142,8 +152,8 @@
 <section class="secao" id="alimentacao" aria-labelledby="h-ali">
   <div class="secao-cabecalho">
     <h2 class="secao-titulo" id="h-ali">Alimentação e nutrição</h2>
-    <button class="botao botao-secundario botao-pequeno" onclick="abrirModal('modal-dieta')">
-      {% if dieta %}Editar{% else %}Preencher{% endif %}</button>
+    {% if pode('editar_ficha_clinica') %}<button class="botao botao-secundario botao-pequeno" onclick="abrirModal('modal-dieta')">
+      {% if dieta %}Editar{% else %}Preencher{% endif %}</button>{% endif %}
   </div>
   {% if dieta %}
     <div class="grade-2">
@@ -192,8 +202,8 @@
 <section class="secao" id="psicologico" aria-labelledby="h-psi">
   <div class="secao-cabecalho">
     <h2 class="secao-titulo" id="h-psi">Ficha psicológica</h2>
-    <button class="botao botao-secundario botao-pequeno" onclick="abrirModal('modal-psicologico')">
-      {% if ficha_psico %}Editar{% else %}Preencher{% endif %}</button>
+    {% if pode('editar_ficha_clinica') %}<button class="botao botao-secundario botao-pequeno" onclick="abrirModal('modal-psicologico')">
+      {% if ficha_psico %}Editar{% else %}Preencher{% endif %}</button>{% endif %}
   </div>
   {% if ficha_psico %}
     <div class="grade-2">
@@ -242,8 +252,8 @@
 <section class="secao secao-lista" id="profissionais" aria-labelledby="h-prof">
   <div class="secao-cabecalho">
     <h2 class="secao-titulo" id="h-prof">Profissionais consultados</h2>
-    <button class="botao botao-secundario botao-pequeno" onclick="abrirModal('modal-profissional')">
-      Adicionar</button>
+    {% if pode('cadastrar_residente') %}<button class="botao botao-secundario botao-pequeno" onclick="abrirModal('modal-profissional')">
+      Adicionar</button>{% endif %}
   </div>
   {% if profissionais %}
   <ul class="med-lista">
@@ -255,11 +265,13 @@
         {% if prof.observacoes %}<p class="med-instrucao">{{ prof.observacoes }}</p>{% endif %}
       </div>
       <div class="med-acoes">
+{% if pode('cadastrar_residente') %}
         <form method="POST" action="{{ url_for('excluir_profissional', prof_id=prof.id) }}"
               onsubmit="return confirm('Remover este profissional?');">
           <button type="submit" class="btn-icone btn-icone-perigo" aria-label="Remover {{ prof.nome }}" title="Remover profissional">
             <svg class="ti" aria-hidden="true"><use href="#ti-trash"/></svg></button>
         </form>
+{% endif %}
       </div>
     </li>
     {% endfor %}

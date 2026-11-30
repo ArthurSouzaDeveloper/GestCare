@@ -51,9 +51,13 @@
 
       <div class="usuario-meta">
         {% if u.perfil == 'admin' %}
-          <span class="badge-perfil badge-perfil-admin">Administrador(a)</span>
+          <span class="badge-perfil badge-perfil-admin">Administração</span>
         {% elif u.perfil == 'responsavel' %}
           <span class="badge-perfil badge-perfil-responsavel">Responsável</span>
+        {% elif u.perfil == 'cuidador' %}
+          <span class="badge-perfil badge-perfil-enfermeiro">Cuidador(a)</span>
+        {% elif u.perfil == 'tecnico' %}
+          <span class="badge-perfil badge-perfil-enfermeiro">Técnico(a) de enfermagem</span>
         {% else %}
           <span class="badge-perfil badge-perfil-enfermeiro">Enfermeiro(a)</span>
         {% endif %}

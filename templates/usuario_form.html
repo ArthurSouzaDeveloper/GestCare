@@ -30,8 +30,10 @@
     <div class="form-grupo">
       <label class="form-label" for="perfil">Perfil <span class="form-obrigatorio">*</span></label>
       <select id="perfil" name="perfil" class="form-input" onchange="togglePaciente(this.value)">
-        <option value="enfermeiro" {{ 'selected' if v.perfil == 'enfermeiro' }}>Enfermeiro / Técnico</option>
-        <option value="admin" {{ 'selected' if v.perfil == 'admin' }}>Administrador</option>
+        <option value="cuidador" {{ 'selected' if v.perfil == 'cuidador' }}>Cuidador(a) — registra o cuidado do dia</option>
+        <option value="tecnico" {{ 'selected' if v.perfil == 'tecnico' }}>Técnico(a) de enfermagem — cuidado e ficha clínica</option>
+        <option value="enfermeiro" {{ 'selected' if v.perfil == 'enfermeiro' }}>Enfermeiro(a) — também medicamentos e cadastro</option>
+        <option value="admin" {{ 'selected' if v.perfil == 'admin' }}>Administração — tudo, mais usuários e histórico</option>
         <option value="responsavel" {{ 'selected' if v.perfil == 'responsavel' }}>Responsável pelo idoso</option>
       </select>
       {% if editando %}

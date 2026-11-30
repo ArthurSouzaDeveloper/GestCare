@@ -229,7 +229,7 @@ def enviar_push_para_equipe(casa_id, titulo, corpo, url='/'):
             SELECT ps.id, ps.endpoint, ps.p256dh, ps.auth
             FROM push_subscriptions ps
             JOIN usuarios u ON ps.usuario_id = u.id
-            WHERE u.ativo = 1 AND u.perfil IN ('enfermeiro', 'admin') AND u.casa_id = ?
+            WHERE u.ativo = 1 AND u.perfil IN ('cuidador', 'tecnico', 'enfermeiro', 'admin') AND u.casa_id = ?
         ''', (casa_id,)).fetchall()
         for inscricao in inscricoes:
             try:
@@ -890,6 +890,64 @@ def apenas_equipe(f):
             return redirect(url_for('listar_casas'))
         return f(*args, **kwargs)
     return decorated
+
+# ---------------------------------------------------------------------------
+# PERFIS POR FUNÇÃO
+# ---------------------------------------------------------------------------
+# Cada perfil corresponde a uma função que existe de verdade na casa. Quem já
+# tem conta não muda de perfil: 'enfermeiro' e 'admin' continuam com
+# exatamente o mesmo acesso de antes. Os dois perfis novos (cuidador e técnico)
+# existem para quem hoje precisa de uma conta de enfermeiro só para registrar
+# o cuidado do dia.
+NOMES_PERFIL = {
+    'cuidador':    'Cuidador(a)',
+    'tecnico':     'Técnico(a) de enfermagem',
+    'enfermeiro':  'Enfermeiro(a)',
+    'admin':       'Administração',
+    'responsavel': 'Responsável pelo idoso',
+    'superadmin':  'Suporte',
+}
+
+# O que cada perfil pode fazer. Sempre acrescentando: quem está acima tem tudo
+# do de baixo.
+_CUIDADO_DIARIO = {'ver_residentes', 'registrar_dose', 'registrar_visita', 'registrar_evolucao'}
+_CLINICO = _CUIDADO_DIARIO | {'registrar_exame', 'editar_ficha_clinica'}
+_ENFERMAGEM = _CLINICO | {'prescrever_medicamento', 'cadastrar_residente'}
+
+PERMISSOES = {
+    'cuidador':   set(_CUIDADO_DIARIO),
+    'tecnico':    set(_CLINICO),
+    'enfermeiro': set(_ENFERMAGEM),
+    'admin':      set(_ENFERMAGEM) | {'administrar_casa'},
+}
+
+# Perfis que trabalham na casa (não inclui responsável nem suporte).
+PERFIS_DE_EQUIPE = ('cuidador', 'tecnico', 'enfermeiro', 'admin')
+
+
+def pode(permissao, perfil=None):
+    """True quando o perfil informado (ou o da sessão) tem essa permissão."""
+    perfil = perfil or session.get('usuario_perfil')
+    return permissao in PERMISSOES.get(perfil, set())
+
+
+app.jinja_env.globals['pode'] = pode
+app.jinja_env.globals['NOMES_PERFIL'] = NOMES_PERFIL
+
+
+def exige(permissao):
+    """Bloqueia a tela para quem não tem a permissão, explicando o motivo."""
+    def wrapper(f):
+        @wraps(f)
+        def decorated(*args, **kwargs):
+            if not pode(permissao):
+                return render_template(
+                    'erro.html', codigo=403,
+                    mensagem='Seu perfil não tem acesso a esta tela.'), 403
+            return f(*args, **kwargs)
+        return decorated
+    return wrapper
+
 
 def apenas_superadmin(f):
     @wraps(f)
@@ -1903,7 +1961,7 @@ def familia_visitas():
 # ============================================================================
 
 # Perfis que o admin da casa pode atribuir. 'superadmin' nunca entra aqui.
-PERFIS_DA_CASA = ('enfermeiro', 'admin', 'responsavel')
+PERFIS_DA_CASA = ('cuidador', 'tecnico', 'enfermeiro', 'admin', 'responsavel')
 SENHA_MINIMA = 6
 
 
@@ -2397,6 +2455,7 @@ def busca_pacientes():
 @app.route('/paciente/novo', methods=['GET', 'POST'])
 @login_obrigatorio
 @apenas_equipe
+@exige('cadastrar_residente')
 def novo_paciente():
     if request.method == 'POST':
         dados = request.form
@@ -2660,6 +2719,7 @@ def detalhe_paciente(paciente_id):
 @app.route('/paciente/<int:paciente_id>/editar', methods=['GET', 'POST'])
 @login_obrigatorio
 @apenas_equipe
+@exige('cadastrar_residente')
 def editar_paciente(paciente_id):
     with get_db() as conn:
         paciente_existente = buscar_paciente_da_casa(conn, paciente_id)
@@ -2986,6 +3046,7 @@ def historico_alteracoes():
 @app.route('/paciente/<int:paciente_id>/condicao/nova', methods=['POST'])
 @login_obrigatorio
 @apenas_equipe
+@exige('editar_ficha_clinica')
 def nova_condicao(paciente_id):
     dados = request.form
     with get_db() as conn:
@@ -3006,6 +3067,7 @@ def nova_condicao(paciente_id):
 @app.route('/condicao/<int:condicao_id>/excluir', methods=['POST'])
 @login_obrigatorio
 @apenas_equipe
+@exige('editar_ficha_clinica')
 def excluir_condicao(condicao_id):
     with get_db() as conn:
         cond = _apagar_com_historico(conn, 'condicoes', 'condicao', condicao_id)
@@ -3023,6 +3085,7 @@ def excluir_condicao(condicao_id):
 @app.route('/paciente/<int:paciente_id>/medicamento/novo', methods=['POST'])
 @login_obrigatorio
 @apenas_equipe
+@exige('prescrever_medicamento')
 def novo_medicamento(paciente_id):
     dados = request.form
     horarios = request.form.getlist('horarios[]')
@@ -3056,6 +3119,7 @@ def novo_medicamento(paciente_id):
 @app.route('/medicamento/<int:medicamento_id>/excluir', methods=['POST'])
 @login_obrigatorio
 @apenas_equipe
+@exige('prescrever_medicamento')
 def excluir_medicamento(medicamento_id):
     with get_db() as conn:
         med = conn.execute('''
@@ -3123,6 +3187,7 @@ def administrar_dose(medicamento_id):
 @app.route('/paciente/<int:paciente_id>/psicologico/salvar', methods=['POST'])
 @login_obrigatorio
 @apenas_equipe
+@exige('editar_ficha_clinica')
 def salvar_psicologico(paciente_id):
     dados = request.form
     with get_db() as conn:
@@ -3184,6 +3249,7 @@ def _texto_para_itens(texto):
 @app.route('/paciente/<int:paciente_id>/condicoes/importar', methods=['POST'])
 @login_obrigatorio
 @apenas_equipe
+@exige('editar_ficha_clinica')
 def importar_condicoes(paciente_id):
     """Vira cada item da anotação antiga em uma condição e limpa o texto solto."""
     origem = request.form.get('origem', '')
@@ -3227,6 +3293,7 @@ def importar_condicoes(paciente_id):
 @app.route('/paciente/<int:paciente_id>/profissional/novo', methods=['POST'])
 @login_obrigatorio
 @apenas_equipe
+@exige('cadastrar_residente')
 def novo_profissional(paciente_id):
     dados = request.form
     with get_db() as conn:
@@ -3248,6 +3315,7 @@ def novo_profissional(paciente_id):
 @app.route('/profissional/<int:prof_id>/excluir', methods=['POST'])
 @login_obrigatorio
 @apenas_equipe
+@exige('cadastrar_residente')
 def excluir_profissional(prof_id):
     with get_db() as conn:
         prof = _apagar_com_historico(conn, 'profissionais_consultados', 'profissional', prof_id)
@@ -3264,6 +3332,7 @@ def excluir_profissional(prof_id):
 @app.route('/paciente/<int:paciente_id>/dieta/salvar', methods=['POST'])
 @login_obrigatorio
 @apenas_equipe
+@exige('editar_ficha_clinica')
 def salvar_dieta(paciente_id):
     dados = request.form
     with get_db() as conn:
@@ -3448,6 +3517,7 @@ def listar_exames(paciente_id):
 @app.route('/paciente/<int:paciente_id>/exame/novo', methods=['POST'])
 @login_obrigatorio
 @apenas_equipe
+@exige('registrar_exame')
 def novo_exame(paciente_id):
     dados = request.form
     with get_db() as conn:
@@ -3482,6 +3552,7 @@ def novo_exame(paciente_id):
 @app.route('/exame/<int:exame_id>/excluir', methods=['POST'])
 @login_obrigatorio
 @apenas_equipe
+@exige('registrar_exame')
 def excluir_exame(exame_id):
     with get_db() as conn:
         # O arquivo do exame fica guardado na pasta protegida (ninguém o abre sem
