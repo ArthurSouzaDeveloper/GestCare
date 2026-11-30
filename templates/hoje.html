@@ -4,13 +4,16 @@
 
 {% block conteudo %}
 {% set pct = ((doses_registradas / doses_previstas) * 100) | round | int if doses_previstas else 0 %}
-{% set total_pendencias = total_atrasadas + antibioticos|length + exames_pendentes + identidades_pendentes %}
+{% set total_cuidado = total_atrasadas + antibioticos|length %}
+{% set total_admin = exames_pendentes + identidades_pendentes %}
 
 <div class="pagina-cabecalho">
   <div class="pagina-cabecalho-texto">
     <p class="pagina-sobretitulo">{{ data_extenso }} · {{ hora }}</p>
     <h1 class="titulo-pagina">Hoje</h1>
-    <p class="subtitulo">{{ session.get('casa_nome', 'Casa') }} · o que pede atenção agora e o que já foi feito no plantão.</p>
+    <p class="subtitulo">{{ session.get('casa_nome', 'Casa') }} ·
+      {% if painel_perfil == 'administracao' %}o que espera decisão da administração e como está o cuidado hoje.
+      {% else %}o que pede atenção agora e o que já foi feito no plantão.{% endif %}</p>
   </div>
   <div class="pagina-acoes">
     <a href="{{ url_for('agenda_diaria') }}" class="botao botao-secundario">
@@ -34,6 +37,7 @@
     <span class="indicador-valor num">{{ doses_registradas }}<small>/ {{ doses_previstas }}</small></span>
     <span class="progresso" role="img" aria-label="{{ pct }}% das doses do dia registradas"><span style="width: {{ [pct, 100]|min }}%"></span></span>
   </a>
+  {% if painel_perfil != 'administracao' %}
   <a class="indicador {{ 'indicador-atencao' if total_atrasadas }}" href="{{ url_for('visao_medicamentos', visao='atrasadas') }}">
     <span class="indicador-rotulo">Doses sem registro</span>
     <span class="indicador-valor num">{{ total_atrasadas }}</span>
@@ -44,6 +48,8 @@
     <span class="indicador-valor num">{{ total_antibioticos }}</span>
     <span class="indicador-nota">até 2 dias</span>
   </a>
+  {% endif %}
+  {% if painel_perfil == 'administracao' %}
   <a class="indicador" href="{{ url_for('visao_exames') }}">
     <span class="indicador-rotulo">Exames sem resultado</span>
     <span class="indicador-valor num">{{ exames_pendentes }}</span>
@@ -54,20 +60,30 @@
     <span class="indicador-valor num">{{ visitas_hoje }}</span>
     <span class="indicador-nota">registradas</span>
   </a>
+  {% if identidades_pendentes %}
+  <a class="indicador indicador-atencao" href="{{ url_for('repositorio') }}">
+    <span class="indicador-rotulo">Documentos a revisar</span>
+    <span class="indicador-valor num">{{ identidades_pendentes }}</span>
+    <span class="indicador-nota">esperando você</span>
+  </a>
+  {% endif %}
+  {% endif %}
 </section>
 
 <div class="painel-grade">
   <div class="painel-coluna">
 
-    {# ── Pendências por prioridade ──────────────────────────────── #}
-    <section class="painel" aria-labelledby="h-pendencias">
+    {# ── Painel por perfil: a enfermagem vê primeiro o cuidado, a
+       administração vê primeiro o que espera decisão dela. ──────── #}
+{% macro bloco_cuidado() %}
+    <section class="painel" aria-labelledby="h-cuidado">
       <div class="painel-cabecalho">
-        <h2 class="painel-titulo" id="h-pendencias">Pendências <span class="contador">{{ total_pendencias }}</span></h2>
-        <a class="link-acao" href="{{ url_for('registros') }}">Todos os registros <svg class="ti" aria-hidden="true"><use href="#ti-arrow-right"/></svg></a>
+        <h2 class="painel-titulo" id="h-cuidado">Cuidado agora <span class="contador">{{ total_cuidado }}</span></h2>
+        <a class="link-acao" href="{{ url_for('agenda_diaria') }}">Agenda do dia <svg class="ti" aria-hidden="true"><use href="#ti-arrow-right"/></svg></a>
       </div>
 
-      {% if not total_pendencias %}
-        <p class="vazio-linha painel-corpo"><svg class="ti" aria-hidden="true"><use href="#ti-circle-check"/></svg> Nada pendente agora. Doses, antibióticos e exames estão em dia.</p>
+      {% if not total_cuidado %}
+        <p class="vazio-linha painel-corpo"><svg class="ti" aria-hidden="true"><use href="#ti-circle-check"/></svg> Nada pendente agora. Doses e antibióticos estão em dia.</p>
       {% endif %}
 
       {% if atrasadas or antibioticos|selectattr('dias', 'ne', none)|selectattr('dias', 'lt', 0)|list %}
@@ -123,10 +139,22 @@
         </ul>
       </div>
       {% endif %}
+    </section>
+{% endmacro %}
+
+{% macro bloco_administracao() %}
+    <section class="painel" aria-labelledby="h-admin">
+      <div class="painel-cabecalho">
+        <h2 class="painel-titulo" id="h-admin">Administração <span class="contador">{{ total_admin }}</span></h2>
+        <a class="link-acao" href="{{ url_for('registros') }}">Todos os registros <svg class="ti" aria-hidden="true"><use href="#ti-arrow-right"/></svg></a>
+      </div>
+
+      {% if not total_admin %}
+        <p class="vazio-linha painel-corpo"><svg class="ti" aria-hidden="true"><use href="#ti-circle-check"/></svg> Nada esperando decisão da administração.</p>
+      {% endif %}
 
       {% if exames_espera or identidades_pendentes %}
       <div class="pend-grupo pend-grupo-baixa">
-        <h3 class="pend-grupo-titulo">Acompanhar</h3>
         <ul class="pend-lista">
           {% if identidades_pendentes %}
           <li class="pend-item">
@@ -155,6 +183,15 @@
       </div>
       {% endif %}
     </section>
+{% endmacro %}
+
+    {% if painel_perfil == 'administracao' %}
+      {{ bloco_administracao() }}
+      {{ bloco_cuidado() }}
+    {% else %}
+      {{ bloco_cuidado() }}
+      {{ bloco_administracao() }}
+    {% endif %}
 
     {# ── Próximas doses ─────────────────────────────────────────── #}
     <section class="painel" aria-labelledby="h-proximas">
