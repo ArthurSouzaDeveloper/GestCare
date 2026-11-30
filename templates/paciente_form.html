@@ -1,9 +1,9 @@
 {% extends "base.html" %}
-{% block titulo %}{% if paciente %}Editar Paciente{% else %}Novo Paciente{% endif %}{% endblock %}
+{% block titulo %}{% if paciente %}Editar paciente{% else %}Novo paciente{% endif %}{% endblock %}
 
 {% block conteudo %}
 <h1 class="titulo-pagina">
-  {% if paciente %}<svg class="ti" aria-hidden="true"><use href="#ti-edit"/></svg> Editar Paciente{% else %}<svg class="ti" aria-hidden="true"><use href="#ti-user-plus"/></svg> Novo Paciente{% endif %}
+  {% if paciente %}<svg class="ti" aria-hidden="true"><use href="#ti-edit"/></svg> Editar paciente{% else %}<svg class="ti" aria-hidden="true"><use href="#ti-user-plus"/></svg> Novo paciente{% endif %}
 </h1>
 <p class="subtitulo">
   {% if paciente %}
@@ -19,7 +19,7 @@
   <!-- DADOS PESSOAIS -->
   <div class="formulario esp-y-4">
     <div class="bloco-titulo">
-      <svg class="ti" aria-hidden="true"><use href="#ti-user"/></svg> Dados Pessoais
+      <svg class="ti" aria-hidden="true"><use href="#ti-user"/></svg> Dados pessoais
     </div>
     <div class="form-grupo">
       <label class="form-label" for="nome">Nome completo <span class="form-obrigatorio">*</span></label>
@@ -71,7 +71,7 @@
   <!-- CONTATO DE EMERGÊNCIA -->
   <div class="formulario esp-y-4">
     <div class="bloco-titulo">
-      <svg class="ti" aria-hidden="true"><use href="#ti-urgent"/></svg> Contato de Emergência
+      <svg class="ti" aria-hidden="true"><use href="#ti-urgent"/></svg> Contato de emergência
     </div>
     <div class="form-linha">
       <div class="form-grupo">
@@ -172,7 +172,7 @@
   <!-- COMORBIDADES E ALIMENTAÇÃO -->
   <div class="formulario esp-y-4">
     <div class="bloco-titulo">
-      <svg class="ti" aria-hidden="true"><use href="#ti-salad"/></svg> Comorbidades e Alimentação
+      <svg class="ti" aria-hidden="true"><use href="#ti-salad"/></svg> Comorbidades e alimentação
     </div>
     <div class="form-grupo">
       <label class="form-label">Comorbidades</label>
@@ -221,7 +221,7 @@
   <!-- FICHA PSICOLÓGICA -->
   <div class="formulario esp-y-4">
     <div class="bloco-titulo">
-      <svg class="ti" aria-hidden="true"><use href="#ti-brain"/></svg> Ficha Psicológica
+      <svg class="ti" aria-hidden="true"><use href="#ti-brain"/></svg> Ficha psicológica
     </div>
     <div class="form-grupo">
       <label class="form-label">Antecedentes de Problemas Mentais</label>
@@ -254,7 +254,7 @@
   <!-- PROFISSIONAIS CONSULTADOS -->
   <div class="formulario esp-y-4">
     <div class="fileira-entre esp-y-4">
-      <div class="bloco-titulo"><svg class="ti" aria-hidden="true"><use href="#ti-stethoscope"/></svg> Profissionais Consultados</div>
+      <div class="bloco-titulo"><svg class="ti" aria-hidden="true"><use href="#ti-stethoscope"/></svg> Profissionais consultados</div>
       <button type="button" class="botao botao-secundario botao-pequeno" onclick="adicionarProfissional()">+ Adicionar</button>
     </div>
     <p class="txt-meta esp-y-4">Registre os profissionais de saúde que já acompanharam este paciente.</p>

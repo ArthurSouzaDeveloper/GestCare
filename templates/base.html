@@ -14,15 +14,16 @@
 
 {#
   MATRIZ PERFIL × DESTINO — fonte única.
-  A sidebar e a navegação inferior leem desta mesma lista, então as duas
-  não podem divergir. Máximo de 4 destinos + Conta = 5 itens no mobile.
-  Ações de conta (perfil, notificações, tema, sair) ficam no menu do avatar,
-  nunca na navegação primária.
+  `destinos` alimenta a navegação inferior do celular (máx. 4 + Conta).
+  `_grupos` alimenta o menu lateral: os mesmos destinos, organizados por
+  categoria. `destinos_extra` vai para o menu de conta no celular.
 #}
+{% set _registros = [('visao_exames', 'Exames', 'microscope'), ('visao_visitas', 'Visitas', 'users'),
+                     ('visao_evolucoes', 'Evoluções', 'clipboard-list'), ('visao_medicamentos', 'Medicamentos', 'pill')] %}
 {% if perfil == 'superadmin' %}
-  {% set destinos = [
-      ('listar_casas', 'Casas', 'building-community')
-  ] %}
+  {% set destinos = [('listar_casas', 'Casas', 'building-community')] %}
+  {% set _grupos = [('Suporte', destinos)] %}
+  {% set destinos_extra = [] %}
 {% elif perfil == 'responsavel' %}
   {% set destinos = [
       ('painel_responsavel', 'Início', 'home'),
@@ -30,6 +31,8 @@
       ('familia_exames', 'Exames', 'file-text'),
       ('familia_visitas', 'Visitas', 'calendar')
   ] %}
+  {% set destinos_extra = [('verificacao_responsavel', 'Identidade', 'id')] %}
+  {% set _grupos = [('', destinos + destinos_extra)] %}
 {% elif session.get('usuario_nome') %}
   {% set destinos = [
       ('hoje', 'Hoje', 'home'),
@@ -37,56 +40,89 @@
       ('agenda_diaria', 'Agenda', 'calendar'),
       ('registros', 'Registros', 'clipboard-list')
   ] %}
+  {% set _grupos = [
+      ('Operação', [('hoje', 'Hoje', 'home'), ('index', 'Pacientes', 'users'), ('agenda_diaria', 'Agenda', 'calendar')]),
+      ('Registros', _registros)
+  ] %}
+  {% if perfil == 'admin' %}
+    {% set _grupos = _grupos + [('Gestão', [('listar_usuarios', 'Usuários', 'user-cog'), ('repositorio', 'Repositório', 'id')])] %}
+    {% set destinos_extra = [('novo_paciente', 'Cadastrar', 'plus')] + _registros + [('listar_usuarios', 'Usuários', 'user-cog'), ('repositorio', 'Repositório', 'id')] %}
+  {% else %}
+    {% set destinos_extra = [('novo_paciente', 'Cadastrar', 'plus')] + _registros %}
+  {% endif %}
 {% else %}
-  {% set destinos = [] %}
+  {% set destinos = [] %}{% set _grupos = [] %}{% set destinos_extra = [] %}
 {% endif %}
-{# Destinos de gestão: entram na sidebar e, no celular, no menu de conta
-   (a barra inferior já está no limite de 5 itens). #}
-{% set _registros = [('visao_exames', 'Exames', 'microscope'), ('visao_visitas', 'Visitas', 'users'),
-                     ('visao_evolucoes', 'Evoluções', 'clipboard-list'), ('visao_medicamentos', 'Medicamentos', 'pill')] %}
-{% if perfil == 'admin' %}
-  {% set destinos_extra = [('novo_paciente', 'Cadastrar', 'plus')] + _registros + [('listar_usuarios', 'Usuários', 'user-cog'), ('repositorio', 'Repositório', 'id')] %}
-{% elif perfil == 'responsavel' %}
-  {% set destinos_extra = [('verificacao_responsavel', 'Identidade', 'id')] %}
-{% elif session.get('usuario_nome') and perfil != 'superadmin' %}
-  {% set destinos_extra = [('novo_paciente', 'Cadastrar', 'plus')] + _registros %}
-{% else %}
-  {% set destinos_extra = [] %}
-{% endif %}
+
+{# Telas internas acendem o item da seção a que pertencem. #}
+{% set _secao_de = {
+    'detalhe_paciente': 'index', 'editar_paciente': 'index', 'novo_paciente': 'index',
+    'listar_evolucoes': 'index', 'listar_exames': 'index', 'listar_visitas': 'index',
+    'novo_usuario': 'listar_usuarios', 'editar_usuario': 'listar_usuarios',
+    'repositorio_detalhe': 'repositorio', 'nova_casa': 'listar_casas', 'editar_casa': 'listar_casas'
+} %}
+{% set _ep = request.endpoint or '' %}
+{% set _secao = _secao_de.get(_ep, _ep) %}
+{% set _nav = namespace(grupo='', rotulo='') %}
+{% for g, itens in _grupos %}{% for e, r, i in itens %}{% if e == _secao %}{% set _nav.grupo = g %}{% set _nav.rotulo = r %}{% endif %}{% endfor %}{% endfor %}
+{% if _secao == 'registros' %}{% set _nav.grupo = 'Registros' %}{% set _nav.rotulo = '' %}{% endif %}
+{% if _secao == 'meu_perfil' %}{% set _nav.grupo = 'Conta' %}{% set _nav.rotulo = 'Meu perfil' %}{% endif %}
+{% set _titulo_atual = (self.titulo() | trim) if self.titulo is defined else '' %}
 
 <a class="pular-para-conteudo" href="#conteudo">Pular para o conteúdo</a>
 
 <div class="app-shell">
 
-    <!-- ── SIDEBAR — todos os perfis, a partir de 768px ───────────────── -->
-    <aside class="sidebar">
+    <!-- ── MENU LATERAL — a partir de 768px; recolhe em trilho de ícones ── -->
+    <aside class="sidebar" id="sidebar" aria-label="Menu">
       <div class="sidebar-topo">
-        <span class="logo-mark"><svg class="ti" aria-hidden="true"><use href="#ti-heartbeat"/></svg></span>
-        <div class="sidebar-identidade">
+        <a class="sidebar-marca" href="{{ url_for(destinos[0][0]) if destinos else url_for('meu_perfil') }}">
+          <span class="logo-mark" aria-hidden="true"><svg class="ti"><use href="#ti-heartbeat"/></svg></span>
           <span class="logo">GestCare</span>
-          {% if session.get('casa_nome') %}
-            <span class="sidebar-etiqueta">{{ session.get('casa_nome') }}</span>
-          {% endif %}
-        </div>
+        </a>
+        <button type="button" class="sidebar-recolher" id="sidebar-recolher"
+                aria-controls="sidebar" aria-pressed="false" title="Recolher menu">
+          <svg class="ti" aria-hidden="true"><use href="#ti-layout-sidebar"/></svg>
+          <span class="so-leitor-tela">Recolher menu</span>
+        </button>
       </div>
 
+      {% if session.get('casa_nome') %}
+      <div class="sidebar-unidade" title="{{ session.get('casa_nome') }}">
+        <span class="sidebar-unidade-inicial" aria-hidden="true">{{ session.get('casa_nome')[0]|upper }}</span>
+        <span class="sidebar-unidade-texto">
+          <span class="sidebar-unidade-rotulo">{{ 'Área da família' if perfil == 'responsavel' else 'Unidade' }}</span>
+          <span class="sidebar-etiqueta">{{ session.get('casa_nome') }}</span>
+        </span>
+      </div>
+      {% endif %}
+
       <nav class="sidebar-nav" aria-label="Navegação principal">
-        {% for endpoint, rotulo, icone in destinos + destinos_extra %}
-          <a href="{{ url_for(endpoint) }}"
-             class="sidebar-item {% if request.endpoint in (endpoint, endpoint ~ "_detalhe") %}ativo{% endif %}"
-             {% if request.endpoint in (endpoint, endpoint ~ "_detalhe") %}aria-current="page"{% endif %}>
+        {% for grupo, itens in _grupos %}
+        <div class="sidebar-grupo">
+          {% if grupo %}<span class="sidebar-grupo-titulo">{{ grupo }}</span>{% endif %}
+          {% for endpoint, rotulo, icone in itens %}
+          <a href="{{ url_for(endpoint) }}" data-rotulo="{{ rotulo }}"
+             class="sidebar-item {% if _secao == endpoint %}ativo{% endif %}"
+             {% if _secao == endpoint %}aria-current="page"{% endif %}>
             <svg class="ti" aria-hidden="true"><use href="#ti-{{ icone }}"/></svg>
             <span>{{ rotulo }}</span>
           </a>
+          {% endfor %}
+        </div>
         {% endfor %}
       </nav>
 
       <div class="sidebar-rodape">
-        <button type="button" class="sidebar-item sidebar-conta" id="conta-sidebar"
+        <button type="button" class="sidebar-conta" id="conta-sidebar"
                 aria-haspopup="menu" aria-expanded="false" aria-controls="menu-conta-sidebar">
-          <span class="avatar-usuario avatar-sm sobre-escuro">{{ iniciais }}</span>
-          <span class="sidebar-conta-nome">{{ session.get('usuario_nome', '') }}</span>
-          <svg class="ti sidebar-conta-seta" aria-hidden="true"><use href="#ti-chevron-down"/></svg>
+          <span class="avatar-usuario avatar-sm">{{ iniciais }}</span>
+          <span class="sidebar-conta-texto">
+            <span class="sidebar-conta-nome">{{ session.get('usuario_nome', '') }}</span>
+            <span class="sidebar-conta-perfil">{{ {'admin': 'Administrador', 'enfermeiro': 'Enfermagem',
+              'superadmin': 'Suporte', 'responsavel': 'Família'}.get(perfil, '') }}</span>
+          </span>
+          <svg class="ti sidebar-conta-seta" aria-hidden="true"><use href="#ti-selector"/></svg>
         </button>
         {% include 'partials/_menu_conta.html' with context %}
       </div>
@@ -94,18 +130,34 @@
 
   <div class="main-area">
 
-    <!-- ── BARRA DE TOPO ─────────────────────────────────────────────── -->
+    <!-- ── CABEÇALHO — trilha de navegação e busca ─────────────────────── -->
     <header class="topo">
       <div class="topo-interno">
         <a href="{{ url_for(destinos[0][0]) if destinos else url_for('meu_perfil') }}" class="logo-link so-mobile">
           <span class="logo-mark"><svg class="ti" aria-hidden="true"><use href="#ti-heartbeat"/></svg></span>
           <span class="logo-texto">
             <span class="logo">GestCare</span>
-            {% if perfil == 'responsavel' %}
-              <span class="logo-contexto">Área da Família{% if session.get('casa_nome') %} · {{ session.get('casa_nome') }}{% endif %}</span>
+            {% if session.get('casa_nome') %}
+              <span class="logo-contexto">{% if perfil == 'responsavel' %}Área da Família · {% endif %}{{ session.get('casa_nome') }}</span>
             {% endif %}
           </span>
         </a>
+
+        <nav class="migalhas so-desktop" aria-label="Você está em">
+          <ol>
+            {% if _nav.grupo %}<li class="migalhas-grupo">{{ _nav.grupo }}</li>{% endif %}
+            {% if _nav.rotulo %}
+              {% if _ep != _secao or not _nav.grupo %}
+                <li><a href="{{ url_for(_secao) }}">{{ _nav.rotulo }}</a></li>
+              {% else %}
+                <li aria-current="page">{{ _nav.rotulo }}</li>
+              {% endif %}
+            {% endif %}
+            {% if _titulo_atual and _titulo_atual != _nav.rotulo and _titulo_atual != _nav.grupo %}
+              <li aria-current="page">{{ _titulo_atual }}</li>
+            {% endif %}
+          </ol>
+        </nav>
         <span class="topo-espaco"></span>
 
         {% if perfil not in ('responsavel', 'superadmin') and session.get('usuario_nome') %}
@@ -113,22 +165,13 @@
           <label class="so-leitor-tela" for="busca-global-campo">Buscar paciente</label>
           <svg class="ti busca-global-icone" aria-hidden="true"><use href="#ti-search"/></svg>
           <input type="search" id="busca-global-campo" class="busca-global-campo" autocomplete="off"
-                 placeholder="Buscar paciente  ( / )" data-url="{{ url_for('busca_pacientes') }}"
+                 placeholder="Buscar paciente" data-url="{{ url_for('busca_pacientes') }}"
                  data-lista="{{ url_for('index') }}"
                  role="combobox" aria-expanded="false" aria-controls="busca-global-lista" aria-autocomplete="list">
+          <kbd class="busca-global-atalho" aria-hidden="true">/</kbd>
           <ul class="busca-global-lista" id="busca-global-lista" role="listbox" hidden></ul>
         </div>
         {% endif %}
-
-        <div class="conta-wrap so-desktop">
-          <button type="button" class="botao-conta" id="conta-topo"
-                  aria-haspopup="menu" aria-expanded="false" aria-controls="menu-conta-topo">
-            <span class="avatar-usuario">{{ iniciais }}</span>
-            <span class="so-leitor-tela">Conta de {{ session.get('usuario_nome', 'usuário') }}</span>
-            <svg class="ti" aria-hidden="true"><use href="#ti-chevron-down"/></svg>
-          </button>
-          {% with sufixo = 'topo' %}{% include 'partials/_menu_conta.html' %}{% endwith %}
-        </div>
       </div>
     </header>
 
@@ -159,12 +202,13 @@
 </div>
 
 {% if destinos %}
-  <!-- ── NAVEGAÇÃO INFERIOR — mesmos destinos da sidebar, + Conta ────── -->
+  <!-- ── NAVEGAÇÃO INFERIOR — celular ─────────────────────────────────── -->
   <nav class="nav-bottom" aria-label="Navegação principal">
     {% for endpoint, rotulo, icone in destinos %}
+      {% set _at = _secao == endpoint or (endpoint == 'registros' and _secao.startswith('visao_')) %}
       <a href="{{ url_for(endpoint) }}"
-         class="nav-bottom-item {% if request.endpoint == endpoint %}ativo{% endif %}"
-         {% if request.endpoint == endpoint %}aria-current="page"{% endif %}>
+         class="nav-bottom-item {% if _at %}ativo{% endif %}"
+         {% if _at %}aria-current="page"{% endif %}>
         <svg class="ti nav-bottom-icon" aria-hidden="true"><use href="#ti-{{ icone }}"/></svg>
         <span>{{ rotulo }}</span>
       </a>

@@ -19,7 +19,7 @@ from PIL import Image
 OUT_DIR = os.path.join(os.path.dirname(__file__), 'static', 'icons')
 os.makedirs(OUT_DIR, exist_ok=True)
 
-COR_TRACO = '#16293d'   # azul-marinho da barra lateral (direção A)
+COR_TRACO = '#0f3b39'   # verde-petróleo da marca (direção A)
 COR_FUNDO = '#ffffff'
 ESPESSURA = 1.5         # em unidades do desenho de 24x24 (o padrão do Tabler é 2)
 

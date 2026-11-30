@@ -2,60 +2,41 @@
 {% block titulo %}Evolução Médica — {{ paciente.nome }}{% endblock %}
 
 {% block conteudo %}
-
-<div class="fileira-entre esp-y-4">
-  <div>
-    <h1 class="titulo-pagina"><svg class="ti" aria-hidden="true"><use href="#ti-clipboard-list"/></svg> Evolução Médica</h1>
-    <p class="subtitulo">{{ paciente.nome }}</p>
-  </div>
-  <button class="botao botao-primario botao-pequeno"
-          onclick="abrirModal('modal-evolucao')">+ Nova Evolução</button>
-</div>
-
-<div class="tabs">
-  <a href="{{ url_for('detalhe_paciente', paciente_id=paciente.id) }}" class="tab-item"><svg class="ti" aria-hidden="true"><use href="#ti-layout-grid"/></svg> Resumo</a>
-  <a href="{{ url_for('detalhe_paciente', paciente_id=paciente.id) }}#medicamentos" class="tab-item"><svg class="ti" aria-hidden="true"><use href="#ti-pill"/></svg> Medicações</a>
-  <span class="tab-item ativo"><svg class="ti" aria-hidden="true"><use href="#ti-clipboard-list"/></svg> Evolução</span>
-  <a href="{{ url_for('listar_exames', paciente_id=paciente.id) }}" class="tab-item"><svg class="ti" aria-hidden="true"><use href="#ti-microscope"/></svg> Documentos</a>
-  <a href="{{ url_for('listar_visitas', paciente_id=paciente.id) }}" class="tab-item"><svg class="ti" aria-hidden="true"><use href="#ti-users"/></svg> Visitas</a>
-</div>
+{% from 'partials/_paciente_topo.html' import morador_topo %}
+{% call morador_topo(paciente, 'evolucoes') %}
+  <button type="button" class="botao botao-primario" onclick="abrirModal('modal-evolucao')">
+    <svg class="ti" aria-hidden="true"><use href="#ti-plus"/></svg> Nova evolução</button>
+{% endcall %}
 
 {% if evolucoes %}
-  <div class="secao">
+  <section class="secao secao-lista" aria-label="Evoluções registradas">
+    <ol class="evo-lista">
     {% for e in evolucoes %}
-    <div class="item-linha">
-      <div style="background:var(--cor-primaria-clara);color:var(--cor-primaria-escura);
-                  border-radius:50%;width:42px;height:42px;display:flex;align-items:center;
-                  justify-content:center;font-size:1.2rem;flex-shrink:0"><svg class="ti" aria-hidden="true"><use href="#ti-clipboard-list"/></svg></div>
-      <div class="cresce">
-        <div style="display:flex;align-items:center;gap:.6rem;flex-wrap:wrap">
-          <span style="font-weight:700;font-size:.95rem"><svg class="ti" aria-hidden="true"><use href="#ti-calendar"/></svg> {{ e.data_evolucao }}</span>
-          {% if e.profissional %}
-            <span class="txt-meta">— {{ e.profissional }}</span>
-          {% endif %}
-          {% if e.especialidade %}
-            <span style="background:var(--cor-primaria-clara);color:var(--cor-primaria-escura);
-                         padding:1px 8px;border-radius:20px;font-size:.72rem;font-weight:600">
-              {{ e.especialidade }}
-            </span>
-          {% endif %}
+    <li class="evo-item">
+      <div class="evo-data num">{{ e.data_evolucao|data_br }}</div>
+      <div class="evo-corpo">
+        <div class="med-nome">
+          <strong>{{ e.profissional or 'Profissional não informado' }}</strong>
+          {% if e.especialidade %}<span class="selo selo-info">{{ e.especialidade }}</span>{% endif %}
         </div>
-        <div style="font-size:.9rem;margin-top:.4rem;white-space:pre-wrap">{{ e.descricao }}</div>
+        <p class="evo-texto">{{ e.descricao }}</p>
       </div>
       <form method="POST" action="{{ url_for('excluir_evolucao', evolucao_id=e.id) }}"
             onsubmit="return confirm('Remover este registro de evolução?');">
-        <button type="submit" class="botao botao-perigo botao-pequeno">Remover</button>
+        <button type="submit" class="btn-icone btn-icone-perigo" aria-label="Remover evolução de {{ e.data_evolucao|data_br }}" title="Remover evolução">
+          <svg class="ti" aria-hidden="true"><use href="#ti-trash"/></svg></button>
       </form>
-    </div>
+    </li>
     {% endfor %}
-  </div>
+    </ol>
+  </section>
 {% else %}
   <div class="vazio">
     <span class="vazio-icone"><svg class="ti" aria-hidden="true"><use href="#ti-clipboard-list"/></svg></span>
     <h2 class="vazio-titulo">Nenhuma evolução registrada</h2>
     <p class="vazio-texto">Registre a evolução clínica do paciente ao longo do tempo.</p>
     <button class="botao botao-primario" onclick="abrirModal('modal-evolucao')">
-      + Registrar Primeira Evolução
+      <svg class="ti" aria-hidden="true"><use href="#ti-plus"/></svg> Registrar a primeira evolução
     </button>
   </div>
 {% endif %}

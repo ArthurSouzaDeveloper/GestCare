@@ -2,85 +2,58 @@
 {% block titulo %}Exames — {{ paciente.nome }}{% endblock %}
 
 {% block conteudo %}
-
-<div class="fileira-entre esp-y-4">
-  <div>
-    <h1 class="titulo-pagina"><svg class="ti" aria-hidden="true"><use href="#ti-microscope"/></svg> Resultados de Exames</h1>
-    <p class="subtitulo">{{ paciente.nome }}</p>
-  </div>
-  <button class="botao botao-primario botao-pequeno"
-          onclick="abrirModal('modal-exame')">+ Novo Exame</button>
-</div>
-
-<div class="tabs">
-  <a href="{{ url_for('detalhe_paciente', paciente_id=paciente.id) }}" class="tab-item"><svg class="ti" aria-hidden="true"><use href="#ti-layout-grid"/></svg> Resumo</a>
-  <a href="{{ url_for('detalhe_paciente', paciente_id=paciente.id) }}#medicamentos" class="tab-item"><svg class="ti" aria-hidden="true"><use href="#ti-pill"/></svg> Medicações</a>
-  <a href="{{ url_for('listar_evolucoes', paciente_id=paciente.id) }}" class="tab-item"><svg class="ti" aria-hidden="true"><use href="#ti-clipboard-list"/></svg> Evolução</a>
-  <span class="tab-item ativo"><svg class="ti" aria-hidden="true"><use href="#ti-microscope"/></svg> Documentos</span>
-  <a href="{{ url_for('listar_visitas', paciente_id=paciente.id) }}" class="tab-item"><svg class="ti" aria-hidden="true"><use href="#ti-users"/></svg> Visitas</a>
-</div>
+{% from 'partials/_paciente_topo.html' import morador_topo %}
+{% call morador_topo(paciente, 'exames') %}
+  <button type="button" class="botao botao-primario" onclick="abrirModal('modal-exame')">
+    <svg class="ti" aria-hidden="true"><use href="#ti-plus"/></svg> Novo exame</button>
+{% endcall %}
 
 {% if exames %}
-  <div style="display:flex;flex-direction:column;gap:.75rem">
+  <section class="secao secao-lista" aria-label="Exames registrados">
+    <ol class="evo-lista">
     {% for e in exames %}
-    <div class="secao" style="padding:1rem">
-      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:.75rem">
-        <div class="cresce">
-          <div style="display:flex;align-items:center;gap:.6rem;margin-bottom:.4rem">
-            <strong style="font-size:1rem">{{ e.tipo_exame }}</strong>
-            <span style="background:var(--cor-primaria-clara);color:var(--cor-primaria-escura);
-                         padding:2px 8px;border-radius:20px;font-size:.75rem;font-weight:600">
-              {{ e.data_exame }}
-            </span>
-          </div>
-          <div style="font-size:.85rem;color:var(--cor-texto-suave);margin-bottom:.5rem">
-            {% if e.laboratorio %}<svg class="ti" aria-hidden="true"><use href="#ti-building-hospital"/></svg> {{ e.laboratorio }}{% endif %}
-            {% if e.medico_solicitante %} · <svg class="ti" aria-hidden="true"><use href="#ti-stethoscope"/></svg> Dr(a). {{ e.medico_solicitante }}{% endif %}
-          </div>
-          {% if e.resultado %}
-          <div style="background:var(--cor-fundo);border-radius:var(--raio-xs);
-                      padding:.6rem .75rem;margin-bottom:.4rem;font-size:.9rem;
-                      border-left:3px solid var(--cor-primaria)">
-            <div style="font-size:.72rem;font-weight:700;color:var(--cor-texto-suave);
-                        text-transform:uppercase;margin-bottom:.25rem">Resultado</div>
-            {{ e.resultado }}
-          </div>
-          {% endif %}
-          {% if e.valores_referencia %}
-          <div style="font-size:.8rem;color:var(--cor-texto-suave)">
-            Valores de referência: {{ e.valores_referencia }}
-          </div>
-          {% endif %}
-          {% if e.observacoes %}
-          <div style="font-size:.85rem;font-style:italic;color:var(--cor-texto-suave);margin-top:.4rem">
-            {{ e.observacoes }}
-          </div>
-          {% endif %}
-          {% if e.observacao_familia %}
-          <div style="font-size:.85rem;margin-top:.4rem"><strong style="font-weight:600">Recado para a família:</strong> {{ e.observacao_familia }}</div>
-          {% endif %}
-          {% if e.arquivo_nome %}
-          <div style="margin-top:.5rem">
-            <a href="{{ url_for('servir_exame', nome_arquivo=e.arquivo_nome) }}"
-               target="_blank" class="botao botao-secundario botao-pequeno"><svg class="ti" aria-hidden="true"><use href="#ti-paperclip"/></svg> Ver documento anexado</a>
-          </div>
-          {% endif %}
+    <li class="evo-item">
+      <div class="evo-data num">{{ e.data_exame|data_br }}</div>
+      <div class="evo-corpo">
+        <div class="med-nome">
+          <strong>{{ e.tipo_exame }}</strong>
+          {% if e.resultado or e.arquivo_nome %}<span class="selo selo-ok">Com resultado</span>{% else %}<span class="selo selo-atencao">Aguardando resultado</span>{% endif %}
         </div>
-        <form method="POST" action="{{ url_for('excluir_exame', exame_id=e.id) }}"
-              onsubmit="return confirm('Remover este exame?');" style="flex-shrink:0">
-          <button type="submit" class="botao botao-perigo botao-pequeno">Remover</button>
-        </form>
+        {% if e.laboratorio or e.medico_solicitante %}
+        <p class="txt-meta">{{ e.laboratorio or '' }}{% if e.laboratorio and e.medico_solicitante %} · {% endif %}{% if e.medico_solicitante %}Pedido por {{ e.medico_solicitante }}{% endif %}</p>
+        {% endif %}
+        {% if e.resultado %}
+        <div class="exame-resultado">
+          <span class="txt-rotulo">Resultado</span>
+          <p>{{ e.resultado }}</p>
+          {% if e.valores_referencia %}<p class="txt-meta">Referência: {{ e.valores_referencia }}</p>{% endif %}
+        </div>
+        {% elif e.valores_referencia %}
+        <p class="txt-meta">Referência: {{ e.valores_referencia }}</p>
+        {% endif %}
+        {% if e.observacoes %}<p class="med-instrucao"><svg class="ti" aria-hidden="true"><use href="#ti-lock"/></svg> Nota interna: {{ e.observacoes }}</p>{% endif %}
+        {% if e.observacao_familia %}<p class="med-instrucao"><svg class="ti" aria-hidden="true"><use href="#ti-users"/></svg> Recado para a família: {{ e.observacao_familia }}</p>{% endif %}
+        {% if e.arquivo_nome %}
+        <a href="{{ url_for('servir_exame', nome_arquivo=e.arquivo_nome) }}" target="_blank" class="link-acao">
+          <svg class="ti" aria-hidden="true"><use href="#ti-paperclip"/></svg> Ver documento anexado</a>
+        {% endif %}
       </div>
-    </div>
+      <form method="POST" action="{{ url_for('excluir_exame', exame_id=e.id) }}"
+            onsubmit="return confirm('Remover este exame?');">
+        <button type="submit" class="btn-icone btn-icone-perigo" aria-label="Remover exame {{ e.tipo_exame }}" title="Remover exame">
+          <svg class="ti" aria-hidden="true"><use href="#ti-trash"/></svg></button>
+      </form>
+    </li>
     {% endfor %}
-  </div>
+    </ol>
+  </section>
 {% else %}
   <div class="vazio">
     <span class="vazio-icone"><svg class="ti" aria-hidden="true"><use href="#ti-microscope"/></svg></span>
     <h2 class="vazio-titulo">Nenhum exame registrado</h2>
     <p class="vazio-texto">Registre os resultados de exames médicos do paciente.</p>
     <button class="botao botao-primario" onclick="abrirModal('modal-exame')">
-      + Registrar Primeiro Exame
+      <svg class="ti" aria-hidden="true"><use href="#ti-plus"/></svg> Registrar o primeiro exame
     </button>
   </div>
 {% endif %}

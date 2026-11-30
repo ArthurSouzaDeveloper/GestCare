@@ -8,17 +8,25 @@
     <p class="subtitulo">Visões gerais da casa. Cada uma abre pedindo o paciente, sem listar todo mundo.</p>
   </div>
 </div>
-<div class="stats-grid">
-  {% for endpoint, rotulo, icone, nota in [
-      ('visao_exames', 'Exames', 'microscope', 'sem resultado'),
-      ('visao_visitas', 'Visitas', 'users', 'hoje'),
-      ('visao_evolucoes', 'Evoluções', 'clipboard-list', 'nas últimas 24 horas'),
-      ('visao_medicamentos', 'Medicamentos', 'pill', 'antibióticos em uso')] %}
-  <a class="stat-card" href="{{ url_for(endpoint) }}">
-    <div class="stat-card-icone"><svg class="ti" aria-hidden="true"><use href="#ti-{{ icone }}"/></svg></div>
-    <div class="stat-card-label">{{ rotulo }} · {{ nota }}</div>
-    <div class="stat-card-numero">{{ contagens[endpoint] }}</div>
-  </a>
-  {% endfor %}
-</div>
+<section class="painel" aria-label="Visões gerais">
+  <ul class="lista-simples registros-lista">
+    {% for endpoint, rotulo, icone, nota, descricao in [
+        ('visao_exames', 'Exames', 'microscope', 'sem resultado', 'Exames coletados que ainda aguardam laudo ou anexo.'),
+        ('visao_visitas', 'Visitas', 'users', 'hoje', 'Quem visitou cada morador, com entrada e saída.'),
+        ('visao_evolucoes', 'Evoluções', 'clipboard-list', 'nas últimas 24 horas', 'Registros clínicos de médicos, enfermagem e terapeutas.'),
+        ('visao_medicamentos', 'Medicamentos', 'pill', 'antibióticos em uso', 'Prescrições ativas, antibióticos e doses sem registro.')] %}
+    <li><a href="{{ url_for(endpoint) }}">
+      <span class="pessoa">
+        <span class="pessoa-avatar registros-icone" aria-hidden="true"><svg class="ti"><use href="#ti-{{ icone }}"/></svg></span>
+        <span class="pessoa-texto">
+          <span class="pessoa-nome">{{ rotulo }}</span>
+          <span class="pessoa-sub">{{ descricao }}</span>
+        </span>
+      </span>
+      <span class="registros-contagem"><span class="num">{{ contagens[endpoint] }}</span> <span class="suave">{{ nota }}</span>
+        <svg class="ti suave" aria-hidden="true"><use href="#ti-chevron-right"/></svg></span>
+    </a></li>
+    {% endfor %}
+  </ul>
+</section>
 {% endblock %}

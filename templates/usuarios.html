@@ -13,7 +13,7 @@
       {% endif %}
     </p>
   </div>
-  <a href="{{ url_for('novo_usuario') }}" class="botao botao-primario">+ Convidar usuário</a>
+  <a href="{{ url_for('novo_usuario') }}" class="botao botao-primario"><svg class="ti" aria-hidden="true"><use href="#ti-user-plus"/></svg> Convidar usuário</a>
 </div>
 
 <nav class="abas-usuarios" aria-label="Filtrar usuários">
@@ -32,7 +32,7 @@
 </p>
 {% endif %}
 
-<div class="secao" style="padding:0">
+<div class="painel">
   <div class="lista-usuarios">
     {% for u in usuarios %}
     <div class="usuario-linha {{ 'usuario-excluido' if ver_excluidos }}">
@@ -70,7 +70,7 @@
         {% if ver_excluidos %}
           <form method="POST" action="{{ url_for('restaurar_usuario', usuario_id=u.id) }}"
                 onsubmit="return confirm('Restaurar {{ u.nome }}? A conta volta ativa, com o mesmo e-mail e senha.')">
-            <button type="submit" class="botao botao-primario botao-acao-principal" aria-label="Restaurar {{ u.nome }}">
+            <button type="submit" class="botao botao-primario botao-acao-principal botao-pequeno" aria-label="Restaurar {{ u.nome }}">
               <svg class="ti" aria-hidden="true"><use href="#ti-restore"/></svg> Restaurar
             </button>
           </form>
@@ -82,12 +82,12 @@
             </button>
           </form>
         {% elif u.id == session.get('usuario_id') %}
-          <a href="{{ url_for('meu_perfil') }}" class="botao botao-primario botao-acao-principal"
+          <a href="{{ url_for('meu_perfil') }}" class="botao botao-primario botao-acao-principal botao-pequeno"
              aria-label="Editar meus dados">
             <svg class="ti" aria-hidden="true"><use href="#ti-edit"/></svg> Editar
           </a>
         {% else %}
-          <a href="{{ url_for('editar_usuario', usuario_id=u.id) }}" class="botao botao-primario botao-acao-principal"
+          <a href="{{ url_for('editar_usuario', usuario_id=u.id) }}" class="botao botao-primario botao-acao-principal botao-pequeno"
              aria-label="Editar {{ u.nome }}">
             <svg class="ti" aria-hidden="true"><use href="#ti-edit"/></svg> Editar
           </a>

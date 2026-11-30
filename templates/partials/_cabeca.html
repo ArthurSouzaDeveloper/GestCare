@@ -3,8 +3,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="description" content="Sistema de gestão para instituições de cuidado">
-  <meta name="theme-color" content="#eceeec" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#0d1716" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f2f3f1" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0e1413" media="(prefers-color-scheme: dark)">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -23,6 +23,9 @@
         if (t === 'claro' || t === 'escuro') {
           document.documentElement.setAttribute('data-tema', t);
         }
+        if (localStorage.getItem('gc-menu') === 'recolhido') {
+          document.documentElement.classList.add('menu-recolhido');
+        }
       } catch (e) { /* armazenamento bloqueado: segue o tema do sistema */ }
     })();
   </script>
@@ -34,5 +37,6 @@
         rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v={{ versao_assets }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/direcoes.css') }}?v={{ versao_assets }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/sistema.css') }}?v={{ versao_assets }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/portal.css') }}?v={{ versao_assets }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/entrada.css') }}?v={{ versao_assets }}">
