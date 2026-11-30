@@ -14,10 +14,10 @@
   </div>
   <div class="pagina-acoes">
     <a href="{{ url_for('agenda_diaria') }}" class="botao botao-secundario">
-      <svg class="ti" aria-hidden="true"><use href="#ti-calendar"/></svg> Agenda do dia
+      Agenda do dia
     </a>
     <a href="{{ url_for('novo_paciente') }}" class="botao botao-primario">
-      <svg class="ti" aria-hidden="true"><use href="#ti-user-plus"/></svg> Cadastrar paciente
+      Cadastrar paciente
     </a>
   </div>
 </div>
@@ -94,7 +94,8 @@
             <span class="pend-lado">
               <span class="selo selo-atencao">Sem registro</span>
               {{ registrar_dose(a.med_id, hoje_iso ~ 'T' ~ a.horario ~ ':00', 'Dada', 'botao-secundario',
-                                'hj-' ~ a.med_id ~ '-' ~ a.horario|replace(':', '')) }}
+                                'hj-' ~ a.med_id ~ '-' ~ a.horario|replace(':', ''),
+                                'Registrar dose de ' ~ a.medicamento ~ ' das ' ~ a.horario ~ ' para ' ~ a.paciente ~ ' como dada') }}
             </span>
           </li>
           {% endfor %}

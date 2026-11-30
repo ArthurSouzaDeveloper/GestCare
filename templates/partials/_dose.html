@@ -1,13 +1,14 @@
 {# Registro do resultado de uma dose. "Dada" é um clique; recusada ou não dada
    abre o motivo. O sistema não deduz nada: horário sem registro continua sem registro. #}
-{% macro registrar_dose(medicamento_id, horario_previsto='', rotulo='Dada', classe='botao-primario', ident='') -%}
+{% macro registrar_dose(medicamento_id, horario_previsto='', rotulo='Dada', classe='botao-primario', ident='', rotulo_acessivel='') -%}
 {% set uid = ident or medicamento_id %}
 <div class="dose-registro">
   <form method="POST" action="{{ url_for('administrar_dose', medicamento_id=medicamento_id) }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     {% if horario_previsto %}<input type="hidden" name="horario_previsto" value="{{ horario_previsto }}">{% endif %}
     <input type="hidden" name="resultado" value="dada">
-    <button type="submit" class="botao {{ classe }} botao-pequeno"><svg class="ti" aria-hidden="true"><use href="#ti-check"/></svg> {{ rotulo }}</button>
+    <button type="submit" class="botao {{ classe }} botao-pequeno"
+            {% if rotulo_acessivel %}aria-label="{{ rotulo_acessivel }}"{% endif %}>{{ rotulo }}</button>
   </form>
   <details class="dose-outro">
     <summary class="botao botao-fantasma botao-pequeno">Não foi dada</summary>
