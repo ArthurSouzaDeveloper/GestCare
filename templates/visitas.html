@@ -20,7 +20,7 @@
           {% if v.visitante_parentesco %}<span class="med-dose">{{ v.visitante_parentesco }}</span>{% endif %}
         </div>
         {% if v.observacoes %}<p class="evo-texto">{{ v.observacoes }}</p>{% endif %}
-        {% if v.registrado_por %}<p class="txt-meta">Registrado por {{ v.registrado_por }}</p>{% endif %}
+        {% if v.registrado_por or v.conta_nome %}<p class="txt-meta">Registrado por {{ v.registrado_por or v.conta_nome }}{% if v.conta_nome and v.registrado_por and v.conta_nome != v.registrado_por %} · conta de {{ v.conta_nome }}{% endif %}</p>{% endif %}
       </div>
       <form method="POST" action="{{ url_for('excluir_visita', visita_id=v.id) }}"
             onsubmit="return confirm('Remover este registro de visita?');">

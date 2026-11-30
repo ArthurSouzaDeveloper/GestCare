@@ -26,14 +26,16 @@ def test_cada_dose_e_uma_linha_com_texto_e_acoes(cliente):
 
 def test_administrado_continua_registrando_a_mesma_dose(cliente):
     html = _html(cliente)
-    forms = re.findall(r'<form method="POST"\s+action="([^"]+)">\s*'
+    forms = re.findall(r'action="([^"]+)">\s*<input type="hidden" name="csrf_token"[^>]*>\s*'
                        r'<input type="hidden" name="horario_previsto" value="([^"]+)">', html)
     alvos = {(a, h[:5]) for a, h in forms}
     assert ('/medicamento/1/administrar', '00:01') in alvos
     assert ('/medicamento/1/administrar', '23:59') in alvos
     assert ('/medicamento/2/administrar', '00:01') in alvos
-    assert html.count('agenda-administrar') == 3
-    assert 'Administrado' in html
+    # cada dose tem o clique de "Dada" e o caminho de recusada / não foi dada
+    assert html.count('name="resultado" value="dada"') == 3
+    assert html.count('Não foi dada') >= 3
+    assert 'Dada' in html
 
 
 def test_ver_paciente_vira_botao_de_icone_com_nome_acessivel(cliente):

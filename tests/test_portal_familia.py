@@ -86,7 +86,7 @@ def test_doses_do_dia_casadas_por_ordem():
             eh_antibiotico INTEGER, data_fim_tratamento TEXT);
         CREATE TABLE horarios_medicamento (medicamento_id INTEGER, horario TEXT);
         CREATE TABLE doses_administradas (id INTEGER PRIMARY KEY, medicamento_id INTEGER,
-            horario_previsto TEXT, administrado_por TEXT);
+            horario_previsto TEXT, administrado_por TEXT, resultado TEXT, motivo TEXT);
         INSERT INTO medicamentos VALUES (1, 1, 'X', '1 mg', 1, 1, '2026-11-17');
         INSERT INTO horarios_medicamento VALUES (1, '08:00'), (1, '11:00'), (1, '14:00'), (1, '20:00');
         INSERT INTO doses_administradas (medicamento_id, horario_previsto, administrado_por)
