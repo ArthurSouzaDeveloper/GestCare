@@ -1,4 +1,16 @@
 {% extends "base.html" %}
+{% macro anotacao_antiga(rotulo, texto, origem, paciente_id) -%}
+  <div class="dado-label">{{ rotulo }} (anotação antiga)</div>
+  <div class="dado-valor form-opcao-rotulo">{{ texto }}</div>
+  <p class="txt-meta">Isto foi digitado como texto solto. As doenças agora ficam em
+    <a class="link-acao" href="#condicoes">Condições e doenças</a>, uma por uma.</p>
+  <form method="POST" action="{{ url_for('importar_condicoes', paciente_id=paciente_id) }}"
+        onsubmit="return confirm('Criar uma condição para cada item desta anotação e tirar o texto da ficha?');">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="origem" value="{{ origem }}">
+    <button type="submit" class="botao botao-secundario botao-pequeno">Mover para Condições</button>
+  </form>
+{%- endmacro %}
 {% from "partials/_dose.html" import registrar_dose %}
 {% block titulo %}{{ paciente.nome }}{% endblock %}
 
@@ -129,7 +141,7 @@
 {# ── Alimentação ───────────────────────────────────────── #}
 <section class="secao" id="alimentacao" aria-labelledby="h-ali">
   <div class="secao-cabecalho">
-    <h2 class="secao-titulo" id="h-ali">Comorbidades e alimentação</h2>
+    <h2 class="secao-titulo" id="h-ali">Alimentação e nutrição</h2>
     <button class="botao botao-secundario botao-pequeno" onclick="abrirModal('modal-dieta')">
       {% if dieta %}Editar{% else %}Preencher{% endif %}</button>
   </div>
@@ -137,8 +149,7 @@
     <div class="grade-2">
       {% if dieta.comorbidades %}
       <div class="dado-item campo-largo">
-        <div class="dado-label">Comorbidades</div>
-        <div class="dado-valor form-opcao-rotulo">{{ dieta.comorbidades }}</div>
+        {{ anotacao_antiga('Comorbidades', dieta.comorbidades, 'comorbidades', paciente.id) }}
       </div>
       {% endif %}
       {% if dieta.dieta_especifica %}
@@ -193,15 +204,17 @@
       </div>
       {% endif %}
       {% if ficha_psico.diagnosticos_mentais %}
-      <div class="dado-item">
-        <div class="dado-label">Diagnósticos Psiquiátricos</div>
-        <div class="dado-valor form-opcao-rotulo">{{ ficha_psico.diagnosticos_mentais }}</div>
+      <div class="dado-item campo-largo">
+        {{ anotacao_antiga('Diagnósticos psiquiátricos', ficha_psico.diagnosticos_mentais,
+                           'diagnosticos_mentais', paciente.id) }}
       </div>
       {% endif %}
       {% if ficha_psico.medicacao_psiquiatrica %}
-      <div class="dado-item">
-        <div class="dado-label">Medicação Psiquiátrica</div>
+      <div class="dado-item campo-largo">
+        <div class="dado-label">Medicação psiquiátrica (anotação antiga)</div>
         <div class="dado-valor form-opcao-rotulo">{{ ficha_psico.medicacao_psiquiatrica }}</div>
+        <p class="txt-meta">Os remédios agora ficam em <a class="link-acao" href="#medicamentos">Medicamentos</a>,
+          com dosagem e horário. Cadastre lá e depois apague esta anotação pelo botão Editar.</p>
       </div>
       {% endif %}
       {% if ficha_psico.comportamento %}
@@ -520,17 +533,8 @@
         <textarea name="antecedentes" class="form-textarea" rows="3"
                   placeholder="Histórico familiar, episódios anteriores...">{{ ficha_psico.antecedentes if ficha_psico else '' }}</textarea>
       </div>
-      <div class="form-grupo">
-        <label class="form-label">Diagnósticos Psiquiátricos</label>
-        <textarea name="diagnosticos_mentais" class="form-textarea" rows="2"
-                  placeholder="Ex: Depressão, Ansiedade, Demência...">{{ ficha_psico.diagnosticos_mentais if ficha_psico else '' }}</textarea>
-      </div>
-      <div class="form-grupo">
-        <label class="form-label">Medicação Psiquiátrica em Uso</label>
-        <input type="text" name="medicacao_psiquiatrica" class="form-input"
-               placeholder="Ex: Alprazolam, Sertralina..."
-               value="{{ ficha_psico.medicacao_psiquiatrica if ficha_psico else '' }}">
-      </div>
+      <p class="txt-meta esp-y-3">Os diagnósticos ficam em <strong>Condições e doenças</strong> e os
+        remédios em <strong>Medicamentos</strong>. Aqui fica o que é só desta ficha.</p>
       <div class="form-grupo">
         <label class="form-label">Comportamento Observado</label>
         <textarea name="comportamento" class="form-textarea" rows="2"
@@ -595,11 +599,8 @@
       <button class="modal-fechar" onclick="fecharModal('modal-dieta')" type="button">×</button>
     </div>
     <form method="POST" action="{{ url_for('salvar_dieta', paciente_id=paciente.id) }}">
-      <div class="form-grupo">
-        <label class="form-label">Comorbidades</label>
-        <textarea name="comorbidades" class="form-textarea" rows="2"
-                  placeholder="Ex: Obesidade, Insuficiência renal, Osteoporose...">{{ dieta.comorbidades if dieta else '' }}</textarea>
-      </div>
+      <p class="txt-meta esp-y-3">As doenças do idoso ficam em <strong>Condições e doenças</strong>,
+        não aqui. Esta ficha é só sobre alimentação.</p>
       <div class="form-grupo">
         <label class="form-label">Dieta Específica</label>
         <select name="dieta_especifica" class="form-select">
