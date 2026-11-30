@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block titulo %}Histórico{% endblock %}
+
+{% set ACOES = {'excluir': 'Apagou', 'suspender': 'Suspendeu', 'desligar': 'Desligou', 'reativar': 'Reativou'} %}
+{% set ENTIDADES = {'paciente': 'residente', 'condicao': 'condição', 'medicamento': 'remédio', 'profissional': 'profissional consultado',
+                    'evolucao': 'evolução', 'visita': 'visita', 'exame': 'exame'} %}
+{% set RESUMO = {'condicao': 'nome', 'medicamento': 'nome', 'profissional': 'nome', 'evolucao': 'descricao',
+                 'visita': 'visitante_nome', 'exame': 'tipo_exame'} %}
+
+{% block conteudo %}
+<div class="pagina-cabecalho">
+  <div class="pagina-cabecalho-texto">
+    <h1 class="titulo-pagina">Histórico de alterações</h1>
+    <p class="subtitulo">Quem apagou, suspendeu, desligou ou reativou o quê, com a cópia do que existia antes. Só o administrador vê esta tela.</p>
+  </div>
+  {% if filtro_pac %}<a href="{{ url_for('historico_alteracoes') }}" class="botao botao-secundario">Ver tudo</a>{% endif %}
+</div>
+
+<div class="painel">
+  <p class="filtro-resumo painel-rodape" role="status">{{ total }} registro{{ 's' if total != 1 }}{% if paginas > 1 %} · página {{ pagina }} de {{ paginas }}{% endif %}</p>
+  {% if itens %}
+  <div class="lista-visao lista-visao-embutida">
+    {% for h in itens %}
+    <div class="linha-visao">
+      <span class="linha-visao-corpo">
+        <span><strong>{{ ACOES.get(h.acao, h.acao) }} {{ ENTIDADES.get(h.entidade, h.entidade) }}</strong>
+          {% if h.paciente_nome %}<span class="linha-visao-suave">· {{ h.paciente_nome }}</span>{% endif %}</span>
+        {% set campo = RESUMO.get(h.entidade) %}
+        {% if campo and h.antes.get(campo) %}<span class="linha-visao-suave">{{ h.antes.get(campo)|string|truncate(160) }}</span>{% endif %}
+        {% if h.detalhe %}<span class="linha-visao-suave">{{ h.detalhe }}</span>{% endif %}
+        <span class="linha-visao-suave">{{ h.em|data_br }} {{ (h.em or '')[11:16] }}{% if h.usuario_nome %} · por {{ h.usuario_nome }}{% endif %}</span>
+      </span>
+    </div>
+    {% endfor %}
+  </div>
+  {% if paginas > 1 %}
+  <nav class="paginacao" aria-label="Páginas">
+    {% if pagina > 1 %}<a class="botao botao-secundario botao-pequeno" href="{{ url_for('historico_alteracoes', pagina=pagina - 1, paciente=filtro_pac) }}">← Anterior</a>{% endif %}
+    {% if pagina < paginas %}<a class="botao botao-secundario botao-pequeno" href="{{ url_for('historico_alteracoes', pagina=pagina + 1, paciente=filtro_pac) }}">Próxima →</a>{% endif %}
+  </nav>
+  {% endif %}
+  {% else %}
+  <p class="lista-vazia-linha">Nada registrado ainda.</p>
+  {% endif %}
+</div>
+{% endblock %}

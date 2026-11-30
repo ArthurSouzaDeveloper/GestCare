@@ -78,4 +78,48 @@
     </div>
   </form>
 </div>
+<div class="secao secao-estreita esp-y-6">
+  <h2 class="secao-titulo">Excluir minha conta</h2>
+  {% if impedimento_exclusao %}
+  <p class="txt-meta">{{ impedimento_exclusao }}</p>
+  {% else %}
+  <p class="txt-meta esp-y-4">
+    {% if session.get('usuario_perfil') == 'responsavel' %}
+      Você perde o acesso ao portal na hora e deixa de ver as informações do seu familiar.
+      A ficha dele continua com a casa: o cuidado é responsabilidade da instituição, não da sua conta.
+      Se for engano, a casa consegue restaurar sua conta com o mesmo e-mail e a mesma senha.
+    {% else %}
+      Você perde o acesso ao sistema na hora. O que você registrou (doses, evoluções, visitas) continua
+      no prontuário dos residentes, como manda o registro da casa. Se for engano, outro administrador
+      consegue restaurar sua conta.
+    {% endif %}
+  </p>
+  <details class="ficha-remover">
+    <summary class="botao botao-fantasma botao-pequeno txt-risco">Quero excluir minha conta</summary>
+    <form method="POST" action="{{ url_for('excluir_minha_conta') }}"
+          onsubmit="return confirm('Tem certeza que quer excluir sua conta? Você sai do sistema agora.');">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="form-grupo">
+        <label class="form-label" for="senha_exclusao">Confirme sua senha</label>
+        <input type="password" id="senha_exclusao" name="senha_atual" class="form-input" required autocomplete="current-password">
+      </div>
+      {% if session.get('usuario_perfil') == 'responsavel' %}
+      <div class="form-grupo">
+        <label class="form-label" for="apagar_identidade" style="display:flex;gap:.5rem;align-items:flex-start;font-weight:400">
+          <input type="checkbox" id="apagar_identidade" name="apagar_identidade" value="sim" style="margin-top:.2rem">
+          <span>Apagar também a foto do meu documento e a foto do meu rosto. Isso não tem volta: para voltar a usar o portal depois, você teria que enviar as fotos de novo.</span>
+        </label>
+      </div>
+      {% endif %}
+      <div class="form-grupo">
+        <label class="form-label" for="confirmar_exclusao" style="display:flex;gap:.5rem;align-items:flex-start;font-weight:400">
+          <input type="checkbox" id="confirmar_exclusao" name="confirmar" value="sim" required style="margin-top:.2rem">
+          <span>Entendi e quero excluir minha conta.</span>
+        </label>
+      </div>
+      <button type="submit" class="botao botao-perigo botao-pequeno">Excluir minha conta</button>
+    </form>
+  </details>
+  {% endif %}
+</div>
 {% endblock %}

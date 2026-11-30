@@ -679,6 +679,52 @@ def init_db():
         if 'contato_privacidade' not in colunas_casa:
             cursor.execute('ALTER TABLE casas ADD COLUMN contato_privacidade TEXT')
 
+        # Ciclo de vida do residente: "remover" virou desligamento com motivo,
+        # data e autor. Colunas novas e opcionais; o paciente continua no banco
+        # (ativo = 0) e pode ser reativado pelo administrador.
+        colunas_pac = [r[1] for r in cursor.execute("PRAGMA table_info(pacientes)").fetchall()]
+        for coluna in ('desligado_em TEXT', 'desligado_por INTEGER', 'motivo_desligamento TEXT',
+                       'data_desligamento DATE', 'obs_desligamento TEXT'):
+            if coluna.split()[0] not in colunas_pac:
+                cursor.execute(f'ALTER TABLE pacientes ADD COLUMN {coluna}')
+
+        # Histórico de alterações: cada exclusão de registro clínico, desligamento
+        # e reativação guarda quem fez, quando e uma cópia do que existia.
+        # Sem FK: o histórico precisa sobreviver ao registro que descreve.
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS historico_alteracoes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                casa_id INTEGER,
+                usuario_id INTEGER,
+                usuario_nome TEXT,
+                acao TEXT NOT NULL,
+                entidade TEXT NOT NULL,
+                entidade_id INTEGER,
+                paciente_id INTEGER,
+                dados_antes TEXT,
+                detalhe TEXT,
+                em TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+            )
+        ''')
+        cursor.execute('CREATE INDEX IF NOT EXISTS idx_historico_casa '
+                       'ON historico_alteracoes (casa_id, id)')
+        cursor.execute('CREATE INDEX IF NOT EXISTS idx_historico_paciente '
+                       'ON historico_alteracoes (paciente_id, id)')
+
+        # Correção de doses registradas pela Agenda antes desta versão: o horário
+        # previsto foi gravado só como "08:00", sem data, e o painel Hoje e o portal
+        # da família não as encontravam. A data vem do próprio momento do registro.
+        # Idempotente: só toca linhas sem data.
+        corrigidas = cursor.execute('''
+            UPDATE doses_administradas
+            SET horario_previsto = date(horario_administrado, 'localtime') || 'T' || substr(horario_previsto, 1, 5)
+            WHERE length(horario_previsto) <= 8 AND horario_previsto GLOB '[0-2][0-9]:[0-5][0-9]*'
+              AND horario_administrado IS NOT NULL
+        ''').rowcount
+        if corrigidas:
+            logging.getLogger('gestcare.db').info(
+                'doses_agenda_corrigidas', extra={'gc_action': 'migrar_doses', 'gc_total': corrigidas})
+
         # Índices para a lista, a busca e as contagens continuarem rápidas com
         # milhares de pacientes. Só aceleram consultas: não mudam nenhum dado.
         for nome_idx, tabela, colunas in [
@@ -848,6 +894,55 @@ def buscar_paciente_da_casa(conn, paciente_id):
         'SELECT * FROM pacientes WHERE id = ? AND casa_id = ?',
         (paciente_id, casa_id_atual())
     ).fetchone()
+
+
+def registrar_historico(conn, acao, entidade, entidade_id=None, paciente_id=None,
+                        antes=None, detalhe=None):
+    """Grava no histórico quem fez o quê. 'antes' é a linha como estava (cópia
+    em JSON), para que nada saia do sistema sem deixar rastro."""
+    conn.execute(
+        'INSERT INTO historico_alteracoes (casa_id, usuario_id, usuario_nome, acao, entidade, '
+        'entidade_id, paciente_id, dados_antes, detalhe) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        (casa_id_atual(), session.get('usuario_id'), session.get('usuario_nome'), acao, entidade,
+         entidade_id, paciente_id,
+         json.dumps(dict(antes), ensure_ascii=False, default=str) if antes is not None else None,
+         (detalhe or None) and str(detalhe)[:500]))
+
+
+def _apagar_com_historico(conn, tabela, entidade, registro_id):
+    """Apaga uma linha clínica de um paciente da casa, guardando a cópia no
+    histórico. Devolve a linha apagada (ou None se não for desta casa)."""
+    linha = conn.execute(
+        f'SELECT t.* FROM {tabela} t JOIN pacientes p ON p.id = t.paciente_id '
+        'WHERE t.id = ? AND p.casa_id = ?', (registro_id, casa_id_atual())).fetchone()
+    if not linha:
+        return None
+    registrar_historico(conn, 'excluir', entidade, registro_id, linha['paciente_id'], linha)
+    conn.execute(f'DELETE FROM {tabela} WHERE id = ?', (registro_id,))
+    return linha
+
+
+_SO_HORA = re.compile(r'^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$')
+
+
+def normalizar_horario_previsto(valor, agora=None):
+    """A Agenda manda só a hora ('08:00'). Sem a data, o painel Hoje e o portal
+    não reconhecem a dose como dada hoje. Hora sozinha vira 'AAAA-MM-DDTHH:MM'."""
+    agora = agora or datetime.now()
+    valor = (valor or '').strip()
+    if not valor:
+        return agora.isoformat()
+    if _SO_HORA.match(valor):
+        return f"{agora.strftime('%Y-%m-%d')}T{valor[:5]}"
+    return valor
+
+
+def indices_do_form(dados, prefixo):
+    """Índices numéricos dos blocos repetidos do formulário (ex.: med_nome_0,
+    med_nome_3). Remover um bloco no navegador deixa um buraco na numeração; antes
+    o servidor parava no primeiro buraco e descartava o resto em silêncio."""
+    padrao = re.compile(re.escape(prefixo) + r'(\d+)$')
+    return sorted({int(m.group(1)) for k in dados.keys() if (m := padrao.match(k))})
 
 
 # ---------------------------------------------------------------------------
@@ -1386,6 +1481,7 @@ def meu_perfil():
             casa = conn.execute('SELECT * FROM casas WHERE id = ?', (casa_id_atual(),)).fetchone()
         tipo_termo = TERMO_POR_PERFIL.get(session.get('usuario_perfil'))
         aceite = ultimo_aceite(conn, usuario_id, tipo_termo) if tipo_termo else None
+        impedimento_exclusao = _motivo_nao_pode_excluir_conta(conn, usuario)
 
         if request.method == 'POST':
             dados = request.form
@@ -1399,29 +1495,35 @@ def meu_perfil():
 
             if not nome or not email:
                 flash('Nome e e-mail são obrigatórios.', 'erro')
-                return render_template('meu_perfil.html', usuario=usuario, casa=casa, aceite=aceite, tipo_termo=tipo_termo)
+                return render_template('meu_perfil.html', usuario=usuario, casa=casa, aceite=aceite, tipo_termo=tipo_termo,
+                                   impedimento_exclusao=impedimento_exclusao)
             if eh_admin and not nome_casa:
                 flash('Informe o nome da casa.', 'erro')
-                return render_template('meu_perfil.html', usuario=usuario, casa=casa, aceite=aceite, tipo_termo=tipo_termo)
+                return render_template('meu_perfil.html', usuario=usuario, casa=casa, aceite=aceite, tipo_termo=tipo_termo,
+                                   impedimento_exclusao=impedimento_exclusao)
 
             quer_trocar_senha = bool(senha_nova or senha_nova2)
             email_mudou = email.lower() != usuario['email'].lower()
 
             if (quer_trocar_senha or email_mudou) and not senha_atual:
                 flash('Informe sua senha atual para confirmar a alteração de e-mail ou senha.', 'erro')
-                return render_template('meu_perfil.html', usuario=usuario, casa=casa, aceite=aceite, tipo_termo=tipo_termo)
+                return render_template('meu_perfil.html', usuario=usuario, casa=casa, aceite=aceite, tipo_termo=tipo_termo,
+                                   impedimento_exclusao=impedimento_exclusao)
 
             if (quer_trocar_senha or email_mudou) and not verificar_senha(senha_atual, usuario['senha']):
                 flash('Senha atual incorreta.', 'erro')
-                return render_template('meu_perfil.html', usuario=usuario, casa=casa, aceite=aceite, tipo_termo=tipo_termo)
+                return render_template('meu_perfil.html', usuario=usuario, casa=casa, aceite=aceite, tipo_termo=tipo_termo,
+                                   impedimento_exclusao=impedimento_exclusao)
 
             if quer_trocar_senha:
                 if len(senha_nova) < 6:
                     flash('A nova senha deve ter pelo menos 6 caracteres.', 'erro')
-                    return render_template('meu_perfil.html', usuario=usuario, casa=casa, aceite=aceite, tipo_termo=tipo_termo)
+                    return render_template('meu_perfil.html', usuario=usuario, casa=casa, aceite=aceite, tipo_termo=tipo_termo,
+                                   impedimento_exclusao=impedimento_exclusao)
                 if senha_nova != senha_nova2:
                     flash('As senhas novas não coincidem.', 'erro')
-                    return render_template('meu_perfil.html', usuario=usuario, casa=casa, aceite=aceite, tipo_termo=tipo_termo)
+                    return render_template('meu_perfil.html', usuario=usuario, casa=casa, aceite=aceite, tipo_termo=tipo_termo,
+                                   impedimento_exclusao=impedimento_exclusao)
 
             try:
                 if quer_trocar_senha:
@@ -1436,7 +1538,8 @@ def meu_perfil():
                     )
             except sqlite3.IntegrityError:
                 flash('Este e-mail já está em uso por outra conta.', 'erro')
-                return render_template('meu_perfil.html', usuario=usuario, casa=casa, aceite=aceite, tipo_termo=tipo_termo)
+                return render_template('meu_perfil.html', usuario=usuario, casa=casa, aceite=aceite, tipo_termo=tipo_termo,
+                                   impedimento_exclusao=impedimento_exclusao)
 
             if eh_admin:
                 conn.execute('UPDATE casas SET nome = ?, contato_privacidade = ? WHERE id = ?',
@@ -1447,7 +1550,73 @@ def meu_perfil():
             flash('Perfil atualizado com sucesso!', 'sucesso')
             return redirect(url_for('meu_perfil'))
 
-    return render_template('meu_perfil.html', usuario=usuario, casa=casa, aceite=aceite, tipo_termo=tipo_termo)
+    return render_template('meu_perfil.html', usuario=usuario, casa=casa, aceite=aceite, tipo_termo=tipo_termo,
+                                   impedimento_exclusao=impedimento_exclusao)
+
+
+def _eh_unico_admin(conn, usuario_id, casa_id):
+    """True se esta conta é o último administrador ativo da casa."""
+    return conn.execute(
+        "SELECT COUNT(*) FROM usuarios WHERE casa_id = ? AND perfil = 'admin' AND ativo = 1 "
+        'AND excluido_em IS NULL AND id != ?', (casa_id, usuario_id)).fetchone()[0] == 0
+
+
+def _motivo_nao_pode_excluir_conta(conn, usuario):
+    """Mensagem explicando por que esta conta não pode ser excluída, ou None."""
+    if usuario['perfil'] == 'superadmin':
+        return 'A conta de suporte da plataforma não pode ser excluída por aqui.'
+    if usuario['perfil'] == 'admin' and _eh_unico_admin(conn, usuario['id'], usuario['casa_id']):
+        return ('Você é o único administrador da casa. Promova outra pessoa a administrador '
+                'antes de excluir sua conta, para a casa não ficar sem quem administra.')
+    return None
+
+
+@app.route('/meu-perfil/excluir', methods=['POST'])
+@login_obrigatorio
+def excluir_minha_conta():
+    """A própria pessoa encerra sua conta (LGPD, art. 18). A conta sai do ar na
+    hora e vai para "Excluídos", de onde o administrador da casa pode restaurar
+    se tiver sido engano. Os registros do idoso continuam com a casa: são
+    obrigação dela, não dados da conta de quem sai."""
+    usuario_id = session['usuario_id']
+    with get_db() as conn:
+        usuario = conn.execute('SELECT * FROM usuarios WHERE id = ?', (usuario_id,)).fetchone()
+        if not usuario:
+            session.clear()
+            return redirect(url_for('login'))
+
+        impedimento = _motivo_nao_pode_excluir_conta(conn, usuario)
+        if impedimento:
+            flash(impedimento, 'erro')
+            return redirect(url_for('meu_perfil'))
+        if request.form.get('confirmar') != 'sim':
+            flash('Marque a confirmação para excluir sua conta.', 'erro')
+            return redirect(url_for('meu_perfil'))
+        if not verificar_senha(request.form.get('senha_atual', ''), usuario['senha']):
+            flash('Senha incorreta. Sua conta não foi excluída.', 'erro')
+            return redirect(url_for('meu_perfil'))
+
+        apagar_fotos = (usuario['perfil'] == 'responsavel'
+                        and request.form.get('apagar_identidade') == 'sim')
+        if apagar_fotos:
+            # Pedido do próprio dono dos dados biométricos: não tem volta.
+            apagar_verificacoes_da_pessoa(conn, 'responsavel', usuario_id)
+        registrar_historico(conn, 'excluir', 'conta_propria', usuario_id, None,
+                            {'nome': usuario['nome'], 'email': usuario['email'],
+                             'perfil': usuario['perfil']},
+                            'Fotos de identidade apagadas' if apagar_fotos else None)
+        conn.execute(
+            "UPDATE usuarios SET ativo = 0, excluido_em = datetime('now'), excluido_por = ? "
+            'WHERE id = ?', (usuario_id, usuario_id))
+        conn.execute('DELETE FROM push_subscriptions WHERE usuario_id = ?', (usuario_id,))
+    log.info('conta_excluida_pelo_proprio', extra={'gc_action': 'excluir_minha_conta',
+             'gc_user_id': usuario_id, 'gc_casa_id': usuario['casa_id']})
+    casa_slug = session.get('casa_slug')
+    session.clear()
+    flash('Sua conta foi excluída. Se foi engano, fale com a casa: dá para restaurar.', 'sucesso')
+    if casa_slug:
+        return redirect(url_for('login_casa', slug=casa_slug))
+    return redirect(url_for('login'))
 
 
 @app.route('/logout')
@@ -2209,38 +2378,10 @@ def novo_paciente():
                 ))
 
             # Medicamentos
-            idx = 0
-            while dados.get(f'med_nome_{idx}'):
-                nome       = dados.get(f'med_nome_{idx}', '').strip()
-                dosagem    = dados.get(f'med_dosagem_{idx}', '')
-                via        = dados.get(f'med_via_{idx}', '')
-                instrucoes = dados.get(f'med_instrucoes_{idx}', '')
-                freq_tipo  = dados.get(f'med_freq_tipo_{idx}', 'diaria')
-                doses_dia  = dados.get(f'med_doses_dia_{idx}', '1')
-                intervalo  = dados.get(f'med_intervalo_{idx}', '')
-                dias_sem   = request.form.getlist(f'med_dias_{idx}[]')
-                horarios   = request.form.getlist(f'med_horario_{idx}[]')
-                info_freq  = _montar_info_frequencia(freq_tipo, doses_dia, intervalo, dias_sem)
-                instrucoes_completas = f"{info_freq}\n{instrucoes}".strip() if instrucoes else info_freq
-                if nome:
-                    cur2 = conn.execute('''
-                        INSERT INTO medicamentos
-                            (paciente_id, nome, dosagem, via_administracao, instrucoes)
-                        VALUES (?, ?, ?, ?, ?)
-                    ''', (paciente_id, nome, dosagem, via, instrucoes_completas))
-                    med_id = cur2.lastrowid
-                    for h in horarios:
-                        h = h.strip()
-                        if h:
-                            conn.execute(
-                                'INSERT INTO horarios_medicamento (medicamento_id, horario) VALUES (?, ?)',
-                                (med_id, h)
-                            )
-                idx += 1
+            _inserir_medicamentos_do_form(conn, paciente_id, dados)
 
             # Exames
-            exame_idx = 0
-            while dados.get(f'exame_tipo_{exame_idx}'):
+            for exame_idx in indices_do_form(dados, 'exame_tipo_'):
                 tipo_exame = dados.get(f'exame_tipo_{exame_idx}', '').strip()
                 if tipo_exame:
                     arquivo_exame = request.files.get(f'exame_arquivo_{exame_idx}')
@@ -2260,7 +2401,6 @@ def novo_paciente():
                         arquivo_nome_exame,
                         dados.get(f'exame_obs_{exame_idx}', '')
                     ))
-                exame_idx += 1
 
             # Ficha psicológica
             psico_fields = ['antecedentes', 'diagnosticos_mentais', 'medicacao_psiquiatrica',
@@ -2278,8 +2418,7 @@ def novo_paciente():
                 ))
 
             # Profissionais
-            prof_idx = 0
-            while dados.get(f'prof_nome_{prof_idx}'):
+            for prof_idx in indices_do_form(dados, 'prof_nome_'):
                 prof_nome = dados.get(f'prof_nome_{prof_idx}', '').strip()
                 if prof_nome:
                     conn.execute('''
@@ -2292,7 +2431,6 @@ def novo_paciente():
                         dados.get(f'prof_data_{prof_idx}') or None,
                         dados.get(f'prof_obs_{prof_idx}', '')
                     ))
-                prof_idx += 1
 
         log.info('paciente_criado', extra={'gc_action': 'novo_paciente',
                  'gc_paciente_id': paciente_id, 'gc_casa_id': casa_id_atual(),
@@ -2301,6 +2439,36 @@ def novo_paciente():
         return redirect(url_for('detalhe_paciente', paciente_id=paciente_id))
     return render_template('paciente_form.html', paciente=None, medicamentos=[],
                            dieta=None, ficha_psico=None, profissionais=[])
+
+
+def _inserir_medicamentos_do_form(conn, paciente_id, dados):
+    """Grava os remédios novos dos blocos med_*_N do formulário do paciente."""
+    for idx in indices_do_form(dados, 'med_nome_'):
+        nome       = dados.get(f'med_nome_{idx}', '').strip()
+        dosagem    = dados.get(f'med_dosagem_{idx}', '')
+        via        = dados.get(f'med_via_{idx}', '')
+        instrucoes = dados.get(f'med_instrucoes_{idx}', '')
+        freq_tipo  = dados.get(f'med_freq_tipo_{idx}', 'diaria')
+        doses_dia  = dados.get(f'med_doses_dia_{idx}', '1')
+        intervalo  = dados.get(f'med_intervalo_{idx}', '')
+        dias_sem   = dados.getlist(f'med_dias_{idx}[]')
+        horarios   = dados.getlist(f'med_horario_{idx}[]')
+        if not nome:
+            continue
+        info_freq  = _montar_info_frequencia(freq_tipo, doses_dia, intervalo, dias_sem)
+        instrucoes_completas = f"{info_freq}\n{instrucoes}".strip() if instrucoes else info_freq
+        med_id = conn.execute('''
+            INSERT INTO medicamentos
+                (paciente_id, nome, dosagem, via_administracao, instrucoes)
+            VALUES (?, ?, ?, ?, ?)
+        ''', (paciente_id, nome, dosagem, via, instrucoes_completas)).lastrowid
+        for h in horarios:
+            h = h.strip()
+            if h:
+                conn.execute(
+                    'INSERT INTO horarios_medicamento (medicamento_id, horario) VALUES (?, ?)',
+                    (med_id, h)
+                )
 
 
 def _montar_info_frequencia(tipo, doses_dia, intervalo, dias_semana):
@@ -2358,8 +2526,8 @@ def detalhe_paciente(paciente_id):
 
             doses_hoje = conn.execute('''
                 SELECT COUNT(*) as total FROM doses_administradas
-                WHERE medicamento_id = ? AND date(horario_administrado) = date('now', 'localtime')
-            ''', (m['id'],)).fetchone()['total']
+                WHERE medicamento_id = ? AND substr(horario_previsto, 1, 10) = ?
+            ''', (m['id'], date.today().isoformat())).fetchone()['total']
             med_dict['doses_hoje'] = doses_hoje
 
             if med_dict.get('eh_antibiotico') and med_dict.get('data_fim_tratamento'):
@@ -2524,14 +2692,19 @@ def editar_paciente(paciente_id):
                         dados.get('observacoes_psico')
                     ))
 
-            # Profissionais — remove e reinsere
+            # Profissionais — remove e reinsere. Quem saiu da lista vai para o histórico.
+            anteriores = conn.execute(
+                'SELECT * FROM profissionais_consultados WHERE paciente_id = ?', (paciente_id,)
+            ).fetchall()
             conn.execute(
                 'DELETE FROM profissionais_consultados WHERE paciente_id = ?', (paciente_id,)
             )
-            prof_idx = 0
-            while dados.get(f'prof_nome_{prof_idx}'):
+            mantidos = set()
+            for prof_idx in indices_do_form(dados, 'prof_nome_'):
                 prof_nome = dados.get(f'prof_nome_{prof_idx}', '').strip()
                 if prof_nome:
+                    mantidos.add((prof_nome, dados.get(f'prof_especialidade_{prof_idx}', '') or '',
+                                  dados.get(f'prof_data_{prof_idx}') or None))
                     conn.execute('''
                         INSERT INTO profissionais_consultados
                             (paciente_id, nome, especialidade, data_consulta, observacoes)
@@ -2542,11 +2715,17 @@ def editar_paciente(paciente_id):
                         dados.get(f'prof_data_{prof_idx}') or None,
                         dados.get(f'prof_obs_{prof_idx}', '')
                     ))
-                prof_idx += 1
+
+            for antigo in anteriores:
+                if (antigo['nome'], antigo['especialidade'] or '', antigo['data_consulta']) not in mantidos:
+                    registrar_historico(conn, 'excluir', 'profissional', antigo['id'], paciente_id, antigo)
+
+            # Remédios novos. Os já cadastrados aparecem só para leitura nesta tela
+            # e são suspensos ou criados na ficha, para não perder o histórico de doses.
+            _inserir_medicamentos_do_form(conn, paciente_id, dados)
 
             # Exames novos (os já existentes continuam gerenciáveis na aba Exames)
-            exame_idx = 0
-            while dados.get(f'exame_tipo_{exame_idx}'):
+            for exame_idx in indices_do_form(dados, 'exame_tipo_'):
                 tipo_exame = dados.get(f'exame_tipo_{exame_idx}', '').strip()
                 if tipo_exame:
                     arquivo_exame = request.files.get(f'exame_arquivo_{exame_idx}')
@@ -2566,7 +2745,6 @@ def editar_paciente(paciente_id):
                         arquivo_nome_exame,
                         dados.get(f'exame_obs_{exame_idx}', '')
                     ))
-                exame_idx += 1
 
             flash('Dados atualizados com sucesso!', 'sucesso')
             return redirect(url_for('detalhe_paciente', paciente_id=paciente_id))
@@ -2603,17 +2781,116 @@ def editar_paciente(paciente_id):
                            ficha_psico=ficha_psico, profissionais=profissionais)
 
 
+MOTIVOS_DESLIGAMENTO = {
+    'alta': 'Alta / saída a pedido',
+    'transferencia': 'Transferência para outra instituição',
+    'obito': 'Óbito',
+    'hospital': 'Internação prolongada',
+    'outro': 'Outro motivo',
+    'cadastro_errado': 'Cadastro feito por engano',
+}
+app.jinja_env.globals['MOTIVOS_DESLIGAMENTO'] = MOTIVOS_DESLIGAMENTO
+
+
 @app.route('/paciente/<int:paciente_id>/excluir', methods=['POST'])
 @login_obrigatorio
-@apenas_equipe
+@apenas_admin
 def excluir_paciente(paciente_id):
+    """Desligamento do residente. Nada é apagado: o cadastro sai das listas
+    (ativo = 0), guarda motivo, data e quem fez, e pode ser reativado."""
+    motivo = request.form.get('motivo')
+    if motivo not in MOTIVOS_DESLIGAMENTO:
+        flash('Escolha o motivo do desligamento.', 'erro')
+        return redirect(url_for('detalhe_paciente', paciente_id=paciente_id))
+    data_desl = (request.form.get('data_desligamento') or '').strip() or date.today().isoformat()
+    try:
+        datetime.strptime(data_desl, '%Y-%m-%d')
+    except ValueError:
+        data_desl = date.today().isoformat()
+    obs = (request.form.get('obs_desligamento') or '').strip()[:500] or None
     with get_db() as conn:
+        paciente = buscar_paciente_da_casa(conn, paciente_id)
+        if not paciente or not paciente['ativo']:
+            flash('Paciente não encontrado.', 'erro')
+            return redirect(url_for('index'))
         conn.execute(
-            'UPDATE pacientes SET ativo = 0 WHERE id = ? AND casa_id = ?',
-            (paciente_id, casa_id_atual())
-        )
-    flash('Paciente removido com sucesso.', 'sucesso')
+            "UPDATE pacientes SET ativo = 0, desligado_em = datetime('now', 'localtime'), "
+            'desligado_por = ?, motivo_desligamento = ?, data_desligamento = ?, obs_desligamento = ? '
+            'WHERE id = ? AND casa_id = ?',
+            (session.get('usuario_id'), motivo, data_desl, obs, paciente_id, casa_id_atual()))
+        registrar_historico(conn, 'desligar', 'paciente', paciente_id, paciente_id,
+                            {'nome': paciente['nome'], 'quarto': paciente['quarto']},
+                            f'{MOTIVOS_DESLIGAMENTO[motivo]} em {data_br(data_desl)}' + (f' · {obs}' if obs else ''))
+    log.info('paciente_desligado', extra={'gc_action': 'desligar_paciente', 'gc_paciente_id': paciente_id,
+             'gc_user_id': session.get('usuario_id'), 'gc_casa_id': casa_id_atual()})
+    flash(f'{paciente["nome"]} foi desligado(a). O cadastro continua guardado em "Desligados".', 'sucesso')
     return redirect(url_for('index'))
+
+
+@app.route('/pacientes/desligados')
+@login_obrigatorio
+@apenas_admin
+def pacientes_desligados():
+    with get_db() as conn:
+        linhas = conn.execute('''
+            SELECT p.id, p.nome, p.quarto, p.data_nascimento, p.motivo_desligamento,
+                   p.data_desligamento, p.obs_desligamento, p.desligado_em, u.nome AS desligado_por_nome
+            FROM pacientes p LEFT JOIN usuarios u ON u.id = p.desligado_por
+            WHERE p.casa_id = ? AND p.ativo = 0
+            ORDER BY COALESCE(p.desligado_em, '') DESC, p.nome COLLATE NOCASE
+        ''', (casa_id_atual(),)).fetchall()
+    return render_template('pacientes_desligados.html', pacientes=linhas)
+
+
+@app.route('/paciente/<int:paciente_id>/reativar', methods=['POST'])
+@login_obrigatorio
+@apenas_admin
+def reativar_paciente(paciente_id):
+    with get_db() as conn:
+        paciente = buscar_paciente_da_casa(conn, paciente_id)
+        if not paciente or paciente['ativo']:
+            flash('Paciente não encontrado entre os desligados.', 'erro')
+            return redirect(url_for('pacientes_desligados'))
+        registrar_historico(conn, 'reativar', 'paciente', paciente_id, paciente_id,
+                            {k: paciente[k] for k in ('motivo_desligamento', 'data_desligamento',
+                                                      'obs_desligamento', 'desligado_em', 'desligado_por')})
+        conn.execute(
+            'UPDATE pacientes SET ativo = 1, desligado_em = NULL, desligado_por = NULL, '
+            'motivo_desligamento = NULL, data_desligamento = NULL, obs_desligamento = NULL '
+            'WHERE id = ? AND casa_id = ?', (paciente_id, casa_id_atual()))
+    flash(f'{paciente["nome"]} voltou para a lista de residentes.', 'sucesso')
+    return redirect(url_for('detalhe_paciente', paciente_id=paciente_id))
+
+
+@app.route('/historico')
+@login_obrigatorio
+@apenas_admin
+def historico_alteracoes():
+    """Quem apagou, desligou ou reativou o quê. Só leitura, só administrador."""
+    filtro_pac = request.args.get('paciente', type=int)
+    where, params = ['h.casa_id = ?'], [casa_id_atual()]
+    if filtro_pac:
+        where.append('h.paciente_id = ?'); params.append(filtro_pac)
+    with get_db() as conn:
+        total = conn.execute(f"SELECT COUNT(*) FROM historico_alteracoes h WHERE {' AND '.join(where)}",
+                             params).fetchone()[0]
+        paginas = max(1, -(-total // POR_PAGINA))
+        pagina = min(_pagina_atual(), paginas)
+        linhas = conn.execute(f'''
+            SELECT h.*, p.nome AS paciente_nome FROM historico_alteracoes h
+            LEFT JOIN pacientes p ON p.id = h.paciente_id
+            WHERE {' AND '.join(where)} ORDER BY h.id DESC LIMIT ? OFFSET ?
+        ''', params + [POR_PAGINA, (pagina - 1) * POR_PAGINA]).fetchall()
+    itens = []
+    for l in linhas:
+        d = dict(l)
+        try:
+            d['antes'] = json.loads(d['dados_antes']) if d['dados_antes'] else {}
+        except ValueError:
+            d['antes'] = {}
+        itens.append(d)
+    return render_template('historico.html', itens=itens, total=total, pagina=pagina,
+                           paginas=paginas, filtro_pac=filtro_pac)
 
 
 # ============================================================================
@@ -2645,14 +2922,9 @@ def nova_condicao(paciente_id):
 @apenas_equipe
 def excluir_condicao(condicao_id):
     with get_db() as conn:
-        cond = conn.execute('''
-            SELECT c.paciente_id FROM condicoes c
-            JOIN pacientes p ON c.paciente_id = p.id
-            WHERE c.id = ? AND p.casa_id = ?
-        ''', (condicao_id, casa_id_atual())).fetchone()
+        cond = _apagar_com_historico(conn, 'condicoes', 'condicao', condicao_id)
         if cond:
             paciente_id = cond['paciente_id']
-            conn.execute('DELETE FROM condicoes WHERE id = ?', (condicao_id,))
             flash('Condição removida.', 'sucesso')
             return redirect(url_for('detalhe_paciente', paciente_id=paciente_id))
     return redirect(url_for('index'))
@@ -2701,13 +2973,14 @@ def novo_medicamento(paciente_id):
 def excluir_medicamento(medicamento_id):
     with get_db() as conn:
         med = conn.execute('''
-            SELECT m.paciente_id FROM medicamentos m
+            SELECT m.* FROM medicamentos m
             JOIN pacientes p ON m.paciente_id = p.id
             WHERE m.id = ? AND p.casa_id = ?
         ''', (medicamento_id, casa_id_atual())).fetchone()
         if med:
             paciente_id = med['paciente_id']
             conn.execute('UPDATE medicamentos SET ativo = 0 WHERE id = ?', (medicamento_id,))
+            registrar_historico(conn, 'suspender', 'medicamento', medicamento_id, paciente_id, med)
             flash('Medicamento removido.', 'sucesso')
             return redirect(url_for('detalhe_paciente', paciente_id=paciente_id))
     return redirect(url_for('index'))
@@ -2734,7 +3007,7 @@ def administrar_dose(medicamento_id):
             VALUES (?, ?, ?, ?)
         ''', (
             medicamento_id,
-            dados.get('horario_previsto') or datetime.now().isoformat(),
+            normalizar_horario_previsto(dados.get('horario_previsto')),
             administrado_por, dados.get('observacoes')
         ))
     flash(f'Dose registrada por {administrado_por}!', 'sucesso')
@@ -2810,13 +3083,8 @@ def novo_profissional(paciente_id):
 @apenas_equipe
 def excluir_profissional(prof_id):
     with get_db() as conn:
-        prof = conn.execute('''
-            SELECT pc.paciente_id FROM profissionais_consultados pc
-            JOIN pacientes p ON pc.paciente_id = p.id
-            WHERE pc.id = ? AND p.casa_id = ?
-        ''', (prof_id, casa_id_atual())).fetchone()
+        prof = _apagar_com_historico(conn, 'profissionais_consultados', 'profissional', prof_id)
         if prof:
-            conn.execute('DELETE FROM profissionais_consultados WHERE id = ?', (prof_id,))
             flash('Profissional removido.', 'sucesso')
             return redirect(url_for('detalhe_paciente', paciente_id=prof['paciente_id']))
     return redirect(url_for('index'))
@@ -2918,13 +3186,8 @@ def nova_evolucao(paciente_id):
 @apenas_equipe
 def excluir_evolucao(evolucao_id):
     with get_db() as conn:
-        evolucao = conn.execute('''
-            SELECT e.paciente_id FROM evolucoes_medicas e
-            JOIN pacientes p ON e.paciente_id = p.id
-            WHERE e.id = ? AND p.casa_id = ?
-        ''', (evolucao_id, casa_id_atual())).fetchone()
+        evolucao = _apagar_com_historico(conn, 'evolucoes_medicas', 'evolucao', evolucao_id)
         if evolucao:
-            conn.execute('DELETE FROM evolucoes_medicas WHERE id = ?', (evolucao_id,))
             flash('Registro de evolução removido.', 'sucesso')
             return redirect(url_for('listar_evolucoes', paciente_id=evolucao['paciente_id']))
     return redirect(url_for('index'))
@@ -2980,13 +3243,8 @@ def nova_visita(paciente_id):
 @apenas_equipe
 def excluir_visita(visita_id):
     with get_db() as conn:
-        visita = conn.execute('''
-            SELECT v.paciente_id FROM visitas v
-            JOIN pacientes p ON v.paciente_id = p.id
-            WHERE v.id = ? AND p.casa_id = ?
-        ''', (visita_id, casa_id_atual())).fetchone()
+        visita = _apagar_com_historico(conn, 'visitas', 'visita', visita_id)
         if visita:
-            conn.execute('DELETE FROM visitas WHERE id = ?', (visita_id,))
             flash('Visita removida.', 'sucesso')
             return redirect(url_for('listar_visitas', paciente_id=visita['paciente_id']))
     return redirect(url_for('index'))
@@ -3051,17 +3309,10 @@ def novo_exame(paciente_id):
 @apenas_equipe
 def excluir_exame(exame_id):
     with get_db() as conn:
-        exame = conn.execute('''
-            SELECT e.paciente_id, e.arquivo_nome FROM exames e
-            JOIN pacientes p ON e.paciente_id = p.id
-            WHERE e.id = ? AND p.casa_id = ?
-        ''', (exame_id, casa_id_atual())).fetchone()
+        # O arquivo do exame fica guardado na pasta protegida (ninguém o abre sem
+        # a linha do exame); a cópia no histórico diz qual era, caso precise voltar.
+        exame = _apagar_com_historico(conn, 'exames', 'exame', exame_id)
         if exame:
-            conn.execute('DELETE FROM exames WHERE id = ?', (exame_id,))
-            if exame['arquivo_nome']:
-                caminho = os.path.join(UPLOAD_FOLDER, exame['arquivo_nome'])
-                if os.path.exists(caminho):
-                    os.remove(caminho)
             flash('Exame removido.', 'sucesso')
             return redirect(url_for('listar_exames', paciente_id=exame['paciente_id']))
     return redirect(url_for('index'))
@@ -3085,8 +3336,8 @@ def servir_exame(nome_arquivo):
             exame = conn.execute('''
                 SELECT e.id FROM exames e
                 JOIN pacientes p ON e.paciente_id = p.id
-                WHERE e.arquivo_nome = ? AND (p.casa_id = ? OR ? IS NULL)
-            ''', (nome_arquivo, casa_id_atual(), casa_id_atual())).fetchone()
+                WHERE e.arquivo_nome = ? AND p.casa_id = ?
+            ''', (nome_arquivo, casa_id_atual())).fetchone()
 
     if not exame:
         log.warning('acesso_negado_exame', extra={'gc_action': 'servir_exame',
