@@ -148,12 +148,18 @@ def test_valores_estranhos_nao_quebram(cliente):
 
 def test_menu_novo_para_equipe_e_admin(cliente):
     html = pag(cliente, '/hoje')
-    for rotulo in ('Hoje', 'Pacientes', 'Agenda', 'Registros', 'Exames', 'Visitas', 'Evoluções', 'Medicamentos'):
+    for rotulo in ('Hoje', 'Residentes', 'Agenda', 'Exames', 'Visitas', 'Evoluções', 'Medicamentos'):
         assert f'<span>{rotulo}</span>' in html
+    def titulo(grupo):
+        return f'<span class="sidebar-grupo-titulo">{grupo}</span>' in html
+    assert titulo('Dia a dia') and titulo('Residentes') and titulo('Cuidado')
+    assert not titulo('Administração') and not titulo('Casa')
     assert '<span>Usuários</span>' not in html
     entrar(cliente, 2, 'admin')
     html = pag(cliente, '/hoje')
-    assert '<span>Usuários</span>' in html and '<span>Repositório</span>' in html
+    assert '<span>Usuários</span>' in html and '<span>Identidade</span>' in html
+    assert titulo('Administração')
+    assert '<span>Pacientes</span>' not in html and '<span>Repositório</span>' not in html
 
 
 def test_responsavel_nao_entra_nas_visoes(cliente):

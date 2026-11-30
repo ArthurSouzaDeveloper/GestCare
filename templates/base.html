@@ -36,21 +36,32 @@
 {% elif session.get('usuario_nome') %}
   {% set destinos = [
       ('hoje', 'Hoje', 'home'),
-      ('index', 'Pacientes', 'users'),
+      ('index', 'Residentes', 'users'),
       ('agenda_diaria', 'Agenda', 'calendar'),
       ('registros', 'Registros', 'clipboard-list')
   ] %}
-  {% set _grupos = [
-      ('Operação', [('hoje', 'Hoje', 'home'), ('index', 'Pacientes', 'users'), ('agenda_diaria', 'Agenda', 'calendar')]),
-      ('Registros', _registros)
-  ] %}
+  {# Cinco grupos que respondem a quem usa e para quê, no lugar dos três
+     grupos técnicos de antes. Grupo sem nenhum item permitido não aparece:
+     "Casa" só acende quando contratos e quartos existirem. #}
+  {% set _residentes = [('index', 'Residentes', 'users')] %}
+  {% set _administracao = [] %}
+  {% set _casa = [] %}
   {% if perfil == 'admin' %}
-    {% set _gestao = [('listar_usuarios', 'Usuários', 'user-cog'), ('repositorio', 'Repositório', 'id'),
-                      ('pacientes_desligados', 'Desligados', 'user-off'), ('historico_alteracoes', 'Histórico', 'restore')] %}
-    {% set _grupos = _grupos + [('Gestão', _gestao)] %}
-    {% set destinos_extra = [('novo_paciente', 'Cadastrar', 'plus')] + _registros + _gestao %}
-  {% else %}
-    {% set destinos_extra = [('novo_paciente', 'Cadastrar', 'plus')] + _registros %}
+    {% set _residentes = _residentes + [('pacientes_desligados', 'Desligados', 'user-off')] %}
+    {% set _administracao = [('listar_usuarios', 'Usuários', 'user-cog'),
+                             ('repositorio', 'Identidade', 'id'),
+                             ('historico_alteracoes', 'Histórico', 'restore')] %}
+  {% endif %}
+  {% set _grupos = [
+      ('Dia a dia', [('hoje', 'Hoje', 'home'), ('agenda_diaria', 'Agenda', 'calendar')]),
+      ('Residentes', _residentes),
+      ('Cuidado', _registros),
+      ('Administração', _administracao),
+      ('Casa', _casa)
+  ] | selectattr('1') | list %}
+  {% set destinos_extra = [('novo_paciente', 'Cadastrar', 'plus')] + _registros + _administracao + _casa %}
+  {% if perfil == 'admin' %}
+    {% set destinos_extra = destinos_extra + [('pacientes_desligados', 'Desligados', 'user-off')] %}
   {% endif %}
 {% else %}
   {% set destinos = [] %}{% set _grupos = [] %}{% set destinos_extra = [] %}
@@ -67,7 +78,7 @@
 {% set _secao = _secao_de.get(_ep, _ep) %}
 {% set _nav = namespace(grupo='', rotulo='') %}
 {% for g, itens in _grupos %}{% for e, r, i in itens %}{% if e == _secao %}{% set _nav.grupo = g %}{% set _nav.rotulo = r %}{% endif %}{% endfor %}{% endfor %}
-{% if _secao == 'registros' %}{% set _nav.grupo = 'Registros' %}{% set _nav.rotulo = '' %}{% endif %}
+{% if _secao == 'registros' %}{% set _nav.grupo = 'Cuidado' %}{% set _nav.rotulo = '' %}{% endif %}
 {% if _secao == 'meu_perfil' %}{% set _nav.grupo = 'Conta' %}{% set _nav.rotulo = 'Meu perfil' %}{% endif %}
 {% set _titulo_atual = (self.titulo() | trim) if self.titulo is defined else '' %}
 
