@@ -1481,6 +1481,7 @@ def meu_perfil():
             casa = conn.execute('SELECT * FROM casas WHERE id = ?', (casa_id_atual(),)).fetchone()
         tipo_termo = TERMO_POR_PERFIL.get(session.get('usuario_perfil'))
         aceite = ultimo_aceite(conn, usuario_id, tipo_termo) if tipo_termo else None
+        impedimento_exclusao = _motivo_nao_pode_excluir_conta(conn, usuario)
 
         if request.method == 'POST':
             dados = request.form
@@ -1494,29 +1495,35 @@ def meu_perfil():
 
             if not nome or not email:
                 flash('Nome e e-mail são obrigatórios.', 'erro')
-                return render_template('meu_perfil.html', usuario=usuario, casa=casa, aceite=aceite, tipo_termo=tipo_termo)
+                return render_template('meu_perfil.html', usuario=usuario, casa=casa, aceite=aceite, tipo_termo=tipo_termo,
+                                   impedimento_exclusao=impedimento_exclusao)
             if eh_admin and not nome_casa:
                 flash('Informe o nome da casa.', 'erro')
-                return render_template('meu_perfil.html', usuario=usuario, casa=casa, aceite=aceite, tipo_termo=tipo_termo)
+                return render_template('meu_perfil.html', usuario=usuario, casa=casa, aceite=aceite, tipo_termo=tipo_termo,
+                                   impedimento_exclusao=impedimento_exclusao)
 
             quer_trocar_senha = bool(senha_nova or senha_nova2)
             email_mudou = email.lower() != usuario['email'].lower()
 
             if (quer_trocar_senha or email_mudou) and not senha_atual:
                 flash('Informe sua senha atual para confirmar a alteração de e-mail ou senha.', 'erro')
-                return render_template('meu_perfil.html', usuario=usuario, casa=casa, aceite=aceite, tipo_termo=tipo_termo)
+                return render_template('meu_perfil.html', usuario=usuario, casa=casa, aceite=aceite, tipo_termo=tipo_termo,
+                                   impedimento_exclusao=impedimento_exclusao)
 
             if (quer_trocar_senha or email_mudou) and not verificar_senha(senha_atual, usuario['senha']):
                 flash('Senha atual incorreta.', 'erro')
-                return render_template('meu_perfil.html', usuario=usuario, casa=casa, aceite=aceite, tipo_termo=tipo_termo)
+                return render_template('meu_perfil.html', usuario=usuario, casa=casa, aceite=aceite, tipo_termo=tipo_termo,
+                                   impedimento_exclusao=impedimento_exclusao)
 
             if quer_trocar_senha:
                 if len(senha_nova) < 6:
                     flash('A nova senha deve ter pelo menos 6 caracteres.', 'erro')
-                    return render_template('meu_perfil.html', usuario=usuario, casa=casa, aceite=aceite, tipo_termo=tipo_termo)
+                    return render_template('meu_perfil.html', usuario=usuario, casa=casa, aceite=aceite, tipo_termo=tipo_termo,
+                                   impedimento_exclusao=impedimento_exclusao)
                 if senha_nova != senha_nova2:
                     flash('As senhas novas não coincidem.', 'erro')
-                    return render_template('meu_perfil.html', usuario=usuario, casa=casa, aceite=aceite, tipo_termo=tipo_termo)
+                    return render_template('meu_perfil.html', usuario=usuario, casa=casa, aceite=aceite, tipo_termo=tipo_termo,
+                                   impedimento_exclusao=impedimento_exclusao)
 
             try:
                 if quer_trocar_senha:
@@ -1531,7 +1538,8 @@ def meu_perfil():
                     )
             except sqlite3.IntegrityError:
                 flash('Este e-mail já está em uso por outra conta.', 'erro')
-                return render_template('meu_perfil.html', usuario=usuario, casa=casa, aceite=aceite, tipo_termo=tipo_termo)
+                return render_template('meu_perfil.html', usuario=usuario, casa=casa, aceite=aceite, tipo_termo=tipo_termo,
+                                   impedimento_exclusao=impedimento_exclusao)
 
             if eh_admin:
                 conn.execute('UPDATE casas SET nome = ?, contato_privacidade = ? WHERE id = ?',
@@ -1542,7 +1550,73 @@ def meu_perfil():
             flash('Perfil atualizado com sucesso!', 'sucesso')
             return redirect(url_for('meu_perfil'))
 
-    return render_template('meu_perfil.html', usuario=usuario, casa=casa, aceite=aceite, tipo_termo=tipo_termo)
+    return render_template('meu_perfil.html', usuario=usuario, casa=casa, aceite=aceite, tipo_termo=tipo_termo,
+                                   impedimento_exclusao=impedimento_exclusao)
+
+
+def _eh_unico_admin(conn, usuario_id, casa_id):
+    """True se esta conta é o último administrador ativo da casa."""
+    return conn.execute(
+        "SELECT COUNT(*) FROM usuarios WHERE casa_id = ? AND perfil = 'admin' AND ativo = 1 "
+        'AND excluido_em IS NULL AND id != ?', (casa_id, usuario_id)).fetchone()[0] == 0
+
+
+def _motivo_nao_pode_excluir_conta(conn, usuario):
+    """Mensagem explicando por que esta conta não pode ser excluída, ou None."""
+    if usuario['perfil'] == 'superadmin':
+        return 'A conta de suporte da plataforma não pode ser excluída por aqui.'
+    if usuario['perfil'] == 'admin' and _eh_unico_admin(conn, usuario['id'], usuario['casa_id']):
+        return ('Você é o único administrador da casa. Promova outra pessoa a administrador '
+                'antes de excluir sua conta, para a casa não ficar sem quem administra.')
+    return None
+
+
+@app.route('/meu-perfil/excluir', methods=['POST'])
+@login_obrigatorio
+def excluir_minha_conta():
+    """A própria pessoa encerra sua conta (LGPD, art. 18). A conta sai do ar na
+    hora e vai para "Excluídos", de onde o administrador da casa pode restaurar
+    se tiver sido engano. Os registros do idoso continuam com a casa: são
+    obrigação dela, não dados da conta de quem sai."""
+    usuario_id = session['usuario_id']
+    with get_db() as conn:
+        usuario = conn.execute('SELECT * FROM usuarios WHERE id = ?', (usuario_id,)).fetchone()
+        if not usuario:
+            session.clear()
+            return redirect(url_for('login'))
+
+        impedimento = _motivo_nao_pode_excluir_conta(conn, usuario)
+        if impedimento:
+            flash(impedimento, 'erro')
+            return redirect(url_for('meu_perfil'))
+        if request.form.get('confirmar') != 'sim':
+            flash('Marque a confirmação para excluir sua conta.', 'erro')
+            return redirect(url_for('meu_perfil'))
+        if not verificar_senha(request.form.get('senha_atual', ''), usuario['senha']):
+            flash('Senha incorreta. Sua conta não foi excluída.', 'erro')
+            return redirect(url_for('meu_perfil'))
+
+        apagar_fotos = (usuario['perfil'] == 'responsavel'
+                        and request.form.get('apagar_identidade') == 'sim')
+        if apagar_fotos:
+            # Pedido do próprio dono dos dados biométricos: não tem volta.
+            apagar_verificacoes_da_pessoa(conn, 'responsavel', usuario_id)
+        registrar_historico(conn, 'excluir', 'conta_propria', usuario_id, None,
+                            {'nome': usuario['nome'], 'email': usuario['email'],
+                             'perfil': usuario['perfil']},
+                            'Fotos de identidade apagadas' if apagar_fotos else None)
+        conn.execute(
+            "UPDATE usuarios SET ativo = 0, excluido_em = datetime('now'), excluido_por = ? "
+            'WHERE id = ?', (usuario_id, usuario_id))
+        conn.execute('DELETE FROM push_subscriptions WHERE usuario_id = ?', (usuario_id,))
+    log.info('conta_excluida_pelo_proprio', extra={'gc_action': 'excluir_minha_conta',
+             'gc_user_id': usuario_id, 'gc_casa_id': usuario['casa_id']})
+    casa_slug = session.get('casa_slug')
+    session.clear()
+    flash('Sua conta foi excluída. Se foi engano, fale com a casa: dá para restaurar.', 'sucesso')
+    if casa_slug:
+        return redirect(url_for('login_casa', slug=casa_slug))
+    return redirect(url_for('login'))
 
 
 @app.route('/logout')
