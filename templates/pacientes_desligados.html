@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block titulo %}Desligados{% endblock %}
+
+{% block conteudo %}
+<div class="pagina-cabecalho">
+  <div class="pagina-cabecalho-texto">
+    <h1 class="titulo-pagina"><svg class="ti" aria-hidden="true"><use href="#ti-user-off"/></svg> Residentes desligados</h1>
+    <p class="subtitulo">{{ pacientes|length }} cadastro{{ 's' if pacientes|length != 1 }} guardado{{ 's' if pacientes|length != 1 }}. Nada aqui foi apagado: a ficha, os remédios e os registros continuam no sistema.</p>
+  </div>
+  <a href="{{ url_for('index') }}" class="botao botao-secundario">← Residentes</a>
+</div>
+
+<div class="painel">
+  {% if pacientes %}
+  <div class="lista-usuarios">
+    {% for p in pacientes %}
+    <div class="usuario-linha">
+      <div class="avatar-usuario">{{ p.nome[0]|upper }}</div>
+      <div class="usuario-dados">
+        <div class="usuario-nome">{{ p.nome }}</div>
+        <div class="usuario-email">
+          {% if p.motivo_desligamento %}{{ MOTIVOS_DESLIGAMENTO.get(p.motivo_desligamento, p.motivo_desligamento) }}{% else %}Removido antes do registro de motivo{% endif %}
+          {% if p.data_desligamento %} · {{ p.data_desligamento|data_br }}{% endif %}
+          {% if p.quarto %} · era do quarto {{ p.quarto }}{% endif %}
+        </div>
+        {% if p.desligado_em %}
+        <div class="usuario-email">Registrado em {{ p.desligado_em|data_br }}{% if p.desligado_por_nome %} por {{ p.desligado_por_nome }}{% endif %}{% if p.obs_desligamento %} · {{ p.obs_desligamento }}{% endif %}</div>
+        {% endif %}
+      </div>
+      <div class="usuario-meta">
+        <a class="botao botao-secundario botao-pequeno" href="{{ url_for('historico_alteracoes', paciente=p.id) }}">Histórico</a>
+        <form method="POST" action="{{ url_for('reativar_paciente', paciente_id=p.id) }}"
+              onsubmit="return confirm('Reativar {{ p.nome|e }}? Ele volta para a lista de residentes, com remédios e horários como estavam.');">
+          <button type="submit" class="botao botao-secundario botao-pequeno"><svg class="ti" aria-hidden="true"><use href="#ti-restore"/></svg> Reativar</button>
+        </form>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="lista-vazia-linha">Nenhum residente desligado.</p>
+  {% endif %}
+</div>
+{% endblock %}

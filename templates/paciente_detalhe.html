@@ -362,10 +362,31 @@
   {% endif %}
 </section>
 
-  <form method="POST" action="{{ url_for('excluir_paciente', paciente_id=paciente.id) }}" class="ficha-remover"
-        onsubmit="return confirm('Remover este paciente? Todos os dados serão apagados.');">
-    <button type="submit" class="botao botao-fantasma botao-pequeno txt-risco"><svg class="ti" aria-hidden="true"><use href="#ti-trash"/></svg> Remover paciente</button>
-  </form>
+  {% if session.get('usuario_perfil') == 'admin' %}
+  <details class="ficha-remover">
+    <summary class="botao botao-fantasma botao-pequeno txt-risco"><svg class="ti" aria-hidden="true"><use href="#ti-logout"/></svg> Desligar residente</summary>
+    <form method="POST" action="{{ url_for('excluir_paciente', paciente_id=paciente.id) }}"
+          onsubmit="return confirm('Desligar este residente? Ele sai das listas, mas o cadastro fica guardado em Desligados e pode ser reativado.');">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="form-grupo">
+        <label class="form-label" for="motivo-desligamento">Motivo <span class="form-obrigatorio">*</span></label>
+        <select class="form-select" id="motivo-desligamento" name="motivo" required>
+          <option value="">Selecione...</option>
+          {% for chave, rotulo in MOTIVOS_DESLIGAMENTO.items() %}<option value="{{ chave }}">{{ rotulo }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="form-grupo">
+        <label class="form-label" for="data-desligamento">Data</label>
+        <input class="form-input" type="date" id="data-desligamento" name="data_desligamento">
+      </div>
+      <div class="form-grupo">
+        <label class="form-label" for="obs-desligamento">Observação</label>
+        <textarea class="form-textarea" id="obs-desligamento" name="obs_desligamento" rows="2" maxlength="500"></textarea>
+      </div>
+      <button type="submit" class="botao botao-perigo botao-pequeno">Confirmar desligamento</button>
+    </form>
+  </details>
+  {% endif %}
 </aside>
 </div>{# /ficha-grade #}
 

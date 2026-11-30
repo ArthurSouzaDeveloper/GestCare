@@ -45,8 +45,10 @@
       ('Registros', _registros)
   ] %}
   {% if perfil == 'admin' %}
-    {% set _grupos = _grupos + [('Gestão', [('listar_usuarios', 'Usuários', 'user-cog'), ('repositorio', 'Repositório', 'id')])] %}
-    {% set destinos_extra = [('novo_paciente', 'Cadastrar', 'plus')] + _registros + [('listar_usuarios', 'Usuários', 'user-cog'), ('repositorio', 'Repositório', 'id')] %}
+    {% set _gestao = [('listar_usuarios', 'Usuários', 'user-cog'), ('repositorio', 'Repositório', 'id'),
+                      ('pacientes_desligados', 'Desligados', 'user-off'), ('historico_alteracoes', 'Histórico', 'restore')] %}
+    {% set _grupos = _grupos + [('Gestão', _gestao)] %}
+    {% set destinos_extra = [('novo_paciente', 'Cadastrar', 'plus')] + _registros + _gestao %}
   {% else %}
     {% set destinos_extra = [('novo_paciente', 'Cadastrar', 'plus')] + _registros %}
   {% endif %}
@@ -59,7 +61,7 @@
     'detalhe_paciente': 'index', 'editar_paciente': 'index', 'novo_paciente': 'index',
     'listar_evolucoes': 'index', 'listar_exames': 'index', 'listar_visitas': 'index',
     'novo_usuario': 'listar_usuarios', 'editar_usuario': 'listar_usuarios',
-    'repositorio_detalhe': 'repositorio', 'nova_casa': 'listar_casas', 'editar_casa': 'listar_casas'
+    'repositorio_detalhe': 'repositorio', 'reativar_paciente': 'pacientes_desligados', 'nova_casa': 'listar_casas', 'editar_casa': 'listar_casas'
 } %}
 {% set _ep = request.endpoint or '' %}
 {% set _secao = _secao_de.get(_ep, _ep) %}

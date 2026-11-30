@@ -25,13 +25,13 @@
       <label class="form-label" for="nome">Nome completo <span class="form-obrigatorio">*</span></label>
       <input type="text" id="nome" name="nome" class="form-input" required
              placeholder="Nome completo do paciente"
-             value="{{ paciente.nome if paciente else '' }}">
+             value="{{ (paciente.nome or '') if paciente else '' }}">
     </div>
     <div class="form-linha">
       <div class="form-grupo">
         <label class="form-label" for="data_nascimento">Data de nascimento <span class="form-obrigatorio">*</span></label>
         <input type="date" id="data_nascimento" name="data_nascimento" class="form-input" required
-               value="{{ paciente.data_nascimento if paciente else '' }}">
+               value="{{ (paciente.data_nascimento or '') if paciente else '' }}">
       </div>
       <div class="form-grupo">
         <label class="form-label" for="sexo">Sexo</label>
@@ -47,23 +47,23 @@
       <div class="form-grupo">
         <label class="form-label" for="cpf">CPF</label>
         <input type="text" id="cpf" name="cpf" class="form-input" placeholder="000.000.000-00" data-formato="cpf"
-               value="{{ paciente.cpf if paciente else '' }}">
+               value="{{ (paciente.cpf or '') if paciente else '' }}">
       </div>
       <div class="form-grupo">
         <label class="form-label" for="rg">RG</label>
-        <input type="text" id="rg" name="rg" class="form-input" value="{{ paciente.rg if paciente else '' }}">
+        <input type="text" id="rg" name="rg" class="form-input" value="{{ (paciente.rg or '') if paciente else '' }}">
       </div>
     </div>
     <div class="form-linha">
       <div class="form-grupo">
         <label class="form-label" for="telefone">Telefone</label>
         <input type="tel" id="telefone" name="telefone" class="form-input" placeholder="(00) 00000-0000" data-formato="telefone"
-               value="{{ paciente.telefone if paciente else '' }}">
+               value="{{ (paciente.telefone or '') if paciente else '' }}">
       </div>
       <div class="form-grupo">
         <label class="form-label" for="quarto">Quarto</label>
         <input type="text" id="quarto" name="quarto" class="form-input" placeholder="Ex: 101, A2..."
-               value="{{ paciente.quarto if paciente else '' }}">
+               value="{{ (paciente.quarto or '') if paciente else '' }}">
       </div>
     </div>
   </div>
@@ -77,18 +77,18 @@
       <div class="form-grupo">
         <label class="form-label">Nome do responsável</label>
         <input type="text" name="contato_emergencia_nome" class="form-input" placeholder="Nome completo"
-               value="{{ paciente.contato_emergencia_nome if paciente else '' }}">
+               value="{{ (paciente.contato_emergencia_nome or '') if paciente else '' }}">
       </div>
       <div class="form-grupo">
         <label class="form-label">Parentesco</label>
         <input type="text" name="contato_emergencia_parentesco" class="form-input" placeholder="Ex: Filha, Esposo..."
-               value="{{ paciente.contato_emergencia_parentesco if paciente else '' }}">
+               value="{{ (paciente.contato_emergencia_parentesco or '') if paciente else '' }}">
       </div>
     </div>
     <div class="form-grupo">
       <label class="form-label">Telefone de emergência</label>
       <input type="tel" name="contato_emergencia_telefone" class="form-input" placeholder="(00) 00000-0000" data-formato="telefone"
-             value="{{ paciente.contato_emergencia_telefone if paciente else '' }}">
+             value="{{ (paciente.contato_emergencia_telefone or '') if paciente else '' }}">
     </div>
   </div>
 
@@ -98,57 +98,22 @@
       <div class="bloco-titulo"><svg class="ti" aria-hidden="true"><use href="#ti-pill"/></svg> Medicamentos</div>
       <button type="button" class="botao botao-secundario botao-pequeno" onclick="adicionarRemedio()">+ Adicionar remédio</button>
     </div>
+    {% if paciente %}
+    <p class="txt-meta esp-y-4">Os remédios já cadastrados aparecem abaixo só para conferência. Para suspender um remédio ou mudar horário, use a ficha do paciente (suspender e cadastrar de novo guarda o histórico de doses). Aqui você pode adicionar remédios novos.</p>
+    {% if medicamentos %}
+    <ul class="esp-y-4" aria-label="Remédios já cadastrados">
+      {% for m in medicamentos %}
+      <li><strong>{{ m.nome }}</strong>{% if m.dosagem %} {{ m.dosagem }}{% endif %}{% if m.via_administracao %} · {{ m.via_administracao }}{% endif %}{% if m.horarios %} · {% for h in m.horarios %}{{ h[:5] }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}</li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    {% else %}
     <p class="txt-meta esp-y-4">Cadastre os medicamentos com dosagem, frequência e horários.</p>
-    <div id="remedios-container">
-      {% if paciente and medicamentos %}
-        {% for m in medicamentos %}
-        <div id="remedio-{{ loop.index0 }}" style="background:var(--cor-fundo);border:1.5px solid var(--cor-borda);border-radius:var(--raio);padding:1rem;margin-bottom:.75rem;border-left:4px solid var(--cor-primaria)">
-          <div class="fileira-entre esp-y-3">
-            <strong class="sub-rotulo"><svg class="ti" aria-hidden="true"><use href="#ti-pill"/></svg> Remédio {{ loop.index }}</strong>
-            <button type="button" onclick="removerRemedio({{ loop.index0 }})" class="btn-remover">Remover</button>
-          </div>
-          <div class="form-grupo"><label class="form-label">Nome <span class="form-obrigatorio">*</span></label><input type="text" name="med_nome_{{ loop.index0 }}" class="form-input" required value="{{ m.nome }}"></div>
-          <div class="form-linha">
-            <div class="form-grupo"><label class="form-label">Dosagem</label><input type="text" name="med_dosagem_{{ loop.index0 }}" class="form-input" value="{{ m.dosagem or '' }}"></div>
-            <div class="form-grupo"><label class="form-label">Via</label>
-              <select name="med_via_{{ loop.index0 }}" class="form-select">
-                <option value="">Selecione...</option>
-                <option value="Oral" {% if m.via_administracao == 'Oral' %}selected{% endif %}>Oral</option>
-                <option value="Sublingual" {% if m.via_administracao == 'Sublingual' %}selected{% endif %}>Sublingual</option>
-                <option value="Tópica" {% if m.via_administracao == 'Tópica' %}selected{% endif %}>Tópica</option>
-                <option value="Injetável" {% if m.via_administracao == 'Injetável' %}selected{% endif %}>Injetável</option>
-                <option value="Inalatória" {% if m.via_administracao == 'Inalatória' %}selected{% endif %}>Inalatória</option>
-                <option value="Oftálmica" {% if m.via_administracao == 'Oftálmica' %}selected{% endif %}>Oftálmica</option>
-                <option value="Retal" {% if m.via_administracao == 'Retal' %}selected{% endif %}>Retal</option>
-              </select>
-            </div>
-          </div>
-          <div style="background:#fff;border:1px solid var(--cor-borda);border-radius:var(--raio-sm);padding:1rem;margin-bottom:1rem">
-            <div class="txt-rotulo esp-y-3"><svg class="ti" aria-hidden="true"><use href="#ti-repeat"/></svg> Frequência</div>
-            <div class="form-linha">
-              <div class="form-grupo"><label class="form-label">Tipo</label><select name="med_freq_tipo_{{ loop.index0 }}" class="form-select" onchange="atualizarFrequencia({{ loop.index0 }},this.value)"><option value="diaria">Diária</option><option value="semanal">Semanal</option><option value="intervalo">A cada X dias</option><option value="condicional">SOS</option></select></div>
-              <div class="form-grupo" id="doses-dia-wrap-{{ loop.index0 }}"><label class="form-label">Doses/dia</label><select name="med_doses_dia_{{ loop.index0 }}" class="form-select" onchange="atualizarHorarios({{ loop.index0 }},this.value)"><option value="1">1x</option><option value="2">2x</option><option value="3">3x</option><option value="4">4x</option><option value="outro">Outro</option></select></div>
-            </div>
-            <div id="dias-semana-wrap-{{ loop.index0 }}" hidden></div>
-            <div id="intervalo-wrap-{{ loop.index0 }}" hidden></div>
-            <div id="horarios-wrap-{{ loop.index0 }}">
-              <label class="form-label esp-y-2"><svg class="ti" aria-hidden="true"><use href="#ti-clock"/></svg> Horários</label>
-              <div id="horarios-lista-{{ loop.index0 }}" class="horarios-lista">
-                {% if m.horarios %}{% for h in m.horarios %}<div class="horario-item"><input type="time" name="med_horario_{{ loop.index0 }}[]" class="form-input" value="{{ h[:5] }}" required><button type="button" class="btn-remover-horario" onclick="removerHorarioRemedio(this,{{ loop.index0 }})">Remover</button></div>{% endfor %}
-                {% else %}<div class="horario-item"><input type="time" name="med_horario_{{ loop.index0 }}[]" class="form-input" required><button type="button" class="btn-remover-horario" onclick="removerHorarioRemedio(this,{{ loop.index0 }})">Remover</button></div>{% endif %}
-              </div>
-              <button type="button" class="btn-adicionar-horario" onclick="adicionarHorarioRemedio({{ loop.index0 }})">+ Adicionar horário</button>
-            </div>
-            <div id="sos-wrap-{{ loop.index0 }}" hidden class="aviso-campo"><svg class="ti" aria-hidden="true"><use href="#ti-info-circle"/></svg> Uso <strong>se necessário</strong></div>
-          </div>
-          <div class="form-grupo"><label class="form-label">Instruções</label><textarea name="med_instrucoes_{{ loop.index0 }}" class="form-textarea" rows="2">{{ m.instrucoes or '' }}</textarea></div>
-        </div>
-        {% endfor %}
-      {% endif %}
-    </div>
-    <div id="remedios-vazio" style="{% if paciente and medicamentos %}display:none;{% endif %}text-align:center;padding:2rem 1rem;background:var(--cor-fundo);border-radius:var(--raio-sm);border:2px dashed var(--cor-borda)">
+    {% endif %}
+    <div id="remedios-container"></div>
+    <div id="remedios-vazio" style="text-align:center;padding:2rem 1rem;background:var(--cor-fundo);border-radius:var(--raio-sm);border:2px dashed var(--cor-borda)">
       <div style="font-size:2rem;margin-bottom:.5rem"><svg class="ti" aria-hidden="true"><use href="#ti-pill"/></svg></div>
-      <p class="txt-apoio">Nenhum medicamento adicionado.<br>Clique em <strong>"+ Adicionar remédio"</strong> acima.</p>
+      <p class="txt-apoio">{% if paciente %}Nenhum remédio novo nesta edição.{% else %}Nenhum medicamento adicionado.{% endif %}<br>Clique em <strong>"+ Adicionar remédio"</strong> acima.</p>
     </div>
   </div>
 
@@ -177,7 +142,7 @@
     <div class="form-grupo">
       <label class="form-label">Comorbidades</label>
       <textarea name="comorbidades" class="form-textarea" rows="2"
-                placeholder="Ex: Obesidade, Insuficiência renal, Osteoporose...">{{ dieta.comorbidades if dieta else '' }}</textarea>
+                placeholder="Ex: Obesidade, Insuficiência renal, Osteoporose...">{{ (dieta.comorbidades or '') if dieta else '' }}</textarea>
     </div>
     <div class="form-linha">
       <div class="form-grupo">
@@ -203,18 +168,18 @@
       <label class="form-label">Restrições Alimentares</label>
       <input type="text" name="restricoes_alimentares" class="form-input"
              placeholder="Ex: Sem glúten, Sem lactose, Baixo potássio..."
-             value="{{ dieta.restricoes_alimentares if dieta else '' }}">
+             value="{{ (dieta.restricoes_alimentares or '') if dieta else '' }}">
     </div>
     <div class="form-grupo">
       <label class="form-label"><svg class="ti" aria-hidden="true"><use href="#ti-alert-triangle"/></svg> Alergias Alimentares</label>
       <input type="text" name="alergias_alimentares" class="form-input"
              placeholder="Ex: Amendoim, Frutos do mar, Leite..."
-             value="{{ dieta.alergias_alimentares if dieta else '' }}">
+             value="{{ (dieta.alergias_alimentares or '') if dieta else '' }}">
     </div>
     <div class="form-grupo">
       <label class="form-label">Observações Nutricionais</label>
       <textarea name="observacoes_nutricao" class="form-textarea" rows="2"
-                placeholder="Outras informações sobre alimentação...">{{ dieta.observacoes_nutricao if dieta else '' }}</textarea>
+                placeholder="Outras informações sobre alimentação...">{{ (dieta.observacoes_nutricao or '') if dieta else '' }}</textarea>
     </div>
   </div>
 
@@ -226,28 +191,28 @@
     <div class="form-grupo">
       <label class="form-label">Antecedentes de Problemas Mentais</label>
       <textarea name="antecedentes" class="form-textarea" rows="3"
-                placeholder="Histórico familiar, episódios anteriores, internações psiquiátricas...">{{ ficha_psico.antecedentes if ficha_psico else '' }}</textarea>
+                placeholder="Histórico familiar, episódios anteriores, internações psiquiátricas...">{{ (ficha_psico.antecedentes or '') if ficha_psico else '' }}</textarea>
     </div>
     <div class="form-grupo">
       <label class="form-label">Diagnósticos Psiquiátricos</label>
       <textarea name="diagnosticos_mentais" class="form-textarea" rows="2"
-                placeholder="Ex: Depressão, Ansiedade, Demência, Alzheimer...">{{ ficha_psico.diagnosticos_mentais if ficha_psico else '' }}</textarea>
+                placeholder="Ex: Depressão, Ansiedade, Demência, Alzheimer...">{{ (ficha_psico.diagnosticos_mentais or '') if ficha_psico else '' }}</textarea>
     </div>
     <div class="form-grupo">
       <label class="form-label">Medicação Psiquiátrica em Uso</label>
       <input type="text" name="medicacao_psiquiatrica" class="form-input"
              placeholder="Ex: Alprazolam 0,5mg, Sertralina 50mg..."
-             value="{{ ficha_psico.medicacao_psiquiatrica if ficha_psico else '' }}">
+             value="{{ (ficha_psico.medicacao_psiquiatrica or '') if ficha_psico else '' }}">
     </div>
     <div class="form-grupo">
       <label class="form-label">Comportamento Observado</label>
       <textarea name="comportamento" class="form-textarea" rows="2"
-                placeholder="Ex: Agitado à noite, comunicativo, isolado, agressivo...">{{ ficha_psico.comportamento if ficha_psico else '' }}</textarea>
+                placeholder="Ex: Agitado à noite, comunicativo, isolado, agressivo...">{{ (ficha_psico.comportamento or '') if ficha_psico else '' }}</textarea>
     </div>
     <div class="form-grupo">
       <label class="form-label">Observações Psicológicas</label>
       <textarea name="observacoes_psico" class="form-textarea" rows="2"
-                placeholder="Outras informações relevantes sobre saúde mental...">{{ ficha_psico.observacoes if ficha_psico else '' }}</textarea>
+                placeholder="Outras informações relevantes sobre saúde mental...">{{ (ficha_psico.observacoes or '') if ficha_psico else '' }}</textarea>
     </div>
   </div>
 
@@ -298,7 +263,7 @@
 
 {% block scripts %}
 <script>
-let remedioIndex = {{ medicamentos | length if paciente and medicamentos else 0 }};
+let remedioIndex = 0;
 let profIndex = {{ profissionais | length if paciente and profissionais else 0 }};
 let exameIndex = 0;
 
