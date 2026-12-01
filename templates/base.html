@@ -5,7 +5,7 @@
   <title>GestCare</title>
   {% include 'partials/_chegada.html' %}
 </head>
-<body data-notificacoes="{{ 'equipe' if session.get('usuario_perfil') in ('enfermeiro', 'admin') else '' }}">
+<body data-notificacoes="{{ 'equipe' if session.get('usuario_perfil') in ('cuidador', 'tecnico', 'enfermeiro', 'admin') else '' }}">
 
 {% include 'partials/_icones.html' %}
 
@@ -59,7 +59,7 @@
       ('Administração', _administracao),
       ('Casa', _casa)
   ] | selectattr('1') | list %}
-  {% set destinos_extra = [('novo_paciente', 'Cadastrar', 'plus')] + _registros + _administracao + _casa %}
+  {% set destinos_extra = ([('novo_paciente', 'Cadastrar', 'plus')] if pode('cadastrar_residente') else []) + _registros + _administracao + _casa %}
   {% if perfil == 'admin' %}
     {% set destinos_extra = destinos_extra + [('pacientes_desligados', 'Desligados', 'user-off')] %}
   {% endif %}
@@ -132,8 +132,8 @@
           <span class="avatar-usuario avatar-sm">{{ iniciais }}</span>
           <span class="sidebar-conta-texto">
             <span class="sidebar-conta-nome">{{ session.get('usuario_nome', '') }}</span>
-            <span class="sidebar-conta-perfil">{{ {'admin': 'Administrador', 'enfermeiro': 'Enfermagem',
-              'superadmin': 'Suporte', 'responsavel': 'Família'}.get(perfil, '') }}</span>
+            <span class="sidebar-conta-perfil">{{ {'admin': 'Administração', 'enfermeiro': 'Enfermagem', 'tecnico': 'Enfermagem',
+              'cuidador': 'Cuidado', 'superadmin': 'Suporte', 'responsavel': 'Família'}.get(perfil, '') }}</span>
           </span>
           <svg class="ti sidebar-conta-seta" aria-hidden="true"><use href="#ti-selector"/></svg>
         </button>

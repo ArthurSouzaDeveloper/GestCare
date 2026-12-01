@@ -1,6 +1,6 @@
-{# Registro do resultado de uma dose. "Dada" é um clique; recusada ou não dada
+{# Registro do resultado de uma dose. "Administrada" é um clique; recusada ou não administrada
    abre o motivo. O sistema não deduz nada: horário sem registro continua sem registro. #}
-{% macro registrar_dose(medicamento_id, horario_previsto='', rotulo='Dada', classe='botao-primario', ident='', rotulo_acessivel='') -%}
+{% macro registrar_dose(medicamento_id, horario_previsto='', rotulo='Administrada', classe='botao-primario', ident='', rotulo_acessivel='') -%}
 {% set uid = ident or medicamento_id %}
 <div class="dose-registro">
   <form method="POST" action="{{ url_for('administrar_dose', medicamento_id=medicamento_id) }}">
@@ -11,7 +11,7 @@
             {% if rotulo_acessivel %}aria-label="{{ rotulo_acessivel }}"{% endif %}>{{ rotulo }}</button>
   </form>
   <details class="dose-outro">
-    <summary class="botao botao-fantasma botao-pequeno">Não foi dada</summary>
+    <summary class="botao botao-fantasma botao-pequeno">Não administrada</summary>
     <form method="POST" action="{{ url_for('administrar_dose', medicamento_id=medicamento_id) }}" class="dose-outro-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       {% if horario_previsto %}<input type="hidden" name="horario_previsto" value="{{ horario_previsto }}">{% endif %}
@@ -19,7 +19,7 @@
         <label class="form-label" for="res-{{ uid }}">O que aconteceu</label>
         <select class="form-select" id="res-{{ uid }}" name="resultado">
           <option value="recusada">Recusada pelo idoso</option>
-          <option value="nao_dada">Não foi dada</option>
+          <option value="nao_dada">Não administrada</option>
         </select>
       </div>
       <div class="form-grupo">
@@ -41,11 +41,11 @@
 {# Selo do resultado de uma dose, para as listas da equipe. #}
 {% macro selo_dose(situacao, motivo='') -%}
   {%- if situacao == 'dado' -%}
-    <span class="selo selo-ok">Dada</span>
+    <span class="selo selo-ok">Administrada</span>
   {%- elif situacao == 'recusada' -%}
     <span class="selo selo-atencao">Recusada{% if motivo and MOTIVOS_DOSE.get(motivo) %} · {{ MOTIVOS_DOSE[motivo] }}{% endif %}</span>
   {%- elif situacao == 'nao_dada' -%}
-    <span class="selo selo-atencao">Não foi dada{% if motivo and MOTIVOS_DOSE.get(motivo) %} · {{ MOTIVOS_DOSE[motivo] }}{% endif %}</span>
+    <span class="selo selo-atencao">Não administrada{% if motivo and MOTIVOS_DOSE.get(motivo) %} · {{ MOTIVOS_DOSE[motivo] }}{% endif %}</span>
   {%- elif situacao == 'mais_tarde' -%}
     <span class="selo selo-info">Mais tarde</span>
   {%- else -%}

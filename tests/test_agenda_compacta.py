@@ -32,10 +32,10 @@ def test_administrado_continua_registrando_a_mesma_dose(cliente):
     assert ('/medicamento/1/administrar', '00:01') in alvos
     assert ('/medicamento/1/administrar', '23:59') in alvos
     assert ('/medicamento/2/administrar', '00:01') in alvos
-    # cada dose tem o clique de "Dada" e o caminho de recusada / não foi dada
+    # cada dose tem o clique de "Administrada" e o caminho de recusada / não administrada
     assert html.count('name="resultado" value="dada"') == 3
-    assert html.count('Não foi dada') >= 3
-    assert 'Dada' in html
+    assert html.count('Não administrada') >= 3
+    assert 'Administrada' in html
 
 
 def test_ver_paciente_vira_botao_de_icone_com_nome_acessivel(cliente):

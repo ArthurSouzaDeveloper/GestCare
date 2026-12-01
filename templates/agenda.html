@@ -7,7 +7,7 @@
 <p class="subtitulo">Medicamentos organizados por horário.</p>
 
 <div class="barra-acoes">
-  <a href="{{ url_for('index') }}" class="botao botao-secundario">← Pacientes</a>
+  <a href="{{ url_for('index') }}" class="botao botao-secundario">← Residentes</a>
   <button onclick="window.print()" class="botao botao-secundario">Imprimir</button>
 </div>
 
@@ -67,7 +67,7 @@
           {% endif %}
         </div>
         <div class="agenda-acoes">
-          {{ registrar_dose(item.medicamento_id, horario, 'Dada', 'botao-primario',
+          {{ registrar_dose(item.medicamento_id, horario, 'Administrada', 'botao-primario',
                             'ag-' ~ item.medicamento_id ~ '-' ~ horario[:5]|replace(':', '')) }}
           <a href="{{ url_for('detalhe_paciente', paciente_id=item.paciente_id) }}"
              class="botao botao-secundario botao-pequeno agenda-ver"
@@ -83,7 +83,7 @@
     <span class="vazio-icone"><svg class="ti" aria-hidden="true"><use href="#ti-calendar-off"/></svg></span>
     <h2 class="vazio-titulo">Nenhuma medicação agendada</h2>
     <p class="vazio-texto">Cadastre pacientes e medicamentos para ver a agenda.</p>
-    <a href="{{ url_for('index') }}" class="botao botao-primario">Ver Pacientes</a>
+    <a href="{{ url_for('index') }}" class="botao botao-primario">Ver Residentes</a>
   </div>
 {% endif %}
 {% endblock %}

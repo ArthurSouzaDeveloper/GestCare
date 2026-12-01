@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block titulo %}Pacientes{% endblock %}
+{% block titulo %}Residentes{% endblock %}
 
 {% block conteudo %}
 
@@ -44,7 +44,7 @@
 
 <div class="pagina-cabecalho">
   <div class="pagina-cabecalho-texto">
-    <h1 class="titulo-pagina">Pacientes</h1>
+    <h1 class="titulo-pagina">Residentes</h1>
     {% if total_casa %}
     <p class="subtitulo">
       {{ total_casa }} morador{{ 'es' if total_casa != 1 }}
@@ -57,9 +57,11 @@
     <a href="{{ url_for('agenda_diaria') }}" class="botao botao-secundario">
       Agenda do dia
     </a>
+    {% if pode('cadastrar_residente') %}
     <a href="{{ url_for('novo_paciente') }}" class="botao botao-primario">
       Cadastrar paciente
     </a>
+    {% endif %}
   </div>
   {% endif %}
 </div>
@@ -202,9 +204,11 @@
     <p class="vazio-texto">
       Cadastre o primeiro morador para registrar medicamentos, exames e evoluções.
     </p>
+    {% if pode('cadastrar_residente') %}
     <a href="{{ url_for('novo_paciente') }}" class="botao botao-primario">
       Cadastrar paciente
     </a>
+    {% endif %}
   </div>
 {% endif %}
 {% endblock %}
