@@ -4162,7 +4162,12 @@ def hoje():
         except ValueError:
             d['dias'] = None
         ant.append(d)
-    return render_template('hoje.html', atrasadas=atrasadas[:15], total_atrasadas=len(atrasadas),
+    # O painel Hoje muda de ordem conforme a função de quem abriu: a enfermagem
+    # começa pelo cuidado, a administração pelo que espera decisão dela.
+    painel_perfil = ('administracao' if session.get('usuario_perfil') in ('admin', 'superadmin')
+                     else 'cuidado')
+    return render_template('hoje.html', painel_perfil=painel_perfil,
+                           atrasadas=atrasadas[:15], total_atrasadas=len(atrasadas),
                            proximas=proximas[:10], total_proximas=len(proximas),
                            antibioticos=ant, total_antibioticos=total_antibioticos,
                            exames_pendentes=exames_pendentes, visitas_hoje=visitas_hoje,
