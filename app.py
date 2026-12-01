@@ -758,6 +758,53 @@ def init_db():
         cursor.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_contrato_vigente '
                        'ON contratos (paciente_id) WHERE encerrado_em IS NULL')
 
+        # Uma cobrança por contrato e mês de competência. Cancelar não apaga:
+        # guarda data e motivo, para o mês fechado continuar explicável.
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS cobrancas (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                casa_id INTEGER NOT NULL,
+                contrato_id INTEGER NOT NULL,
+                paciente_id INTEGER NOT NULL,
+                competencia TEXT NOT NULL,
+                valor INTEGER NOT NULL,
+                vencimento TEXT NOT NULL,
+                observacoes TEXT,
+                cancelada_em TEXT,
+                cancelada_motivo TEXT,
+                criado_em TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+                criado_por_id INTEGER,
+                FOREIGN KEY (contrato_id) REFERENCES contratos(id),
+                FOREIGN KEY (paciente_id) REFERENCES pacientes(id)
+            )
+        ''')
+        cursor.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_cobranca_mes '
+                       'ON cobrancas (contrato_id, competencia)')
+        cursor.execute('CREATE INDEX IF NOT EXISTS idx_cobrancas_casa '
+                       'ON cobrancas (casa_id, competencia)')
+
+        # Cada pagamento recebido. Estornar é um erro de digitação desfeito,
+        # e também não apaga a linha.
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS recebimentos (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                casa_id INTEGER NOT NULL,
+                cobranca_id INTEGER NOT NULL,
+                valor INTEGER NOT NULL,
+                data_recebimento TEXT NOT NULL,
+                forma TEXT NOT NULL DEFAULT 'pix',
+                observacoes TEXT,
+                estornado_em TEXT,
+                estorno_motivo TEXT,
+                registrado_por_id INTEGER,
+                registrado_por_nome TEXT,
+                criado_em TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+                FOREIGN KEY (cobranca_id) REFERENCES cobrancas(id)
+            )
+        ''')
+        cursor.execute('CREATE INDEX IF NOT EXISTS idx_recebimentos_cobranca '
+                       'ON recebimentos (cobranca_id)')
+
         # Correção de doses registradas pela Agenda antes desta versão: o horário
         # previsto foi gravado só como "08:00", sem data, e o painel Hoje e o portal
         # da família não as encontravam. A data vem do próprio momento do registro.
@@ -3267,6 +3314,255 @@ def encerrar_contrato(contrato_id):
         conn.commit()
     flash('Contrato encerrado. Ele continua na lista de encerrados.', 'sucesso')
     return redirect(url_for('listar_contratos'))
+
+
+# ============================================================================
+# FINANCEIRO — COBRANÇAS DO MÊS E RECEBIMENTOS
+# ============================================================================
+
+
+def _competencia_valida(texto):
+    """Aceita só AAAA-MM, o mês a que a mensalidade se refere."""
+    if not texto or not re.fullmatch(r'\d{4}-(0[1-9]|1[0-2])', texto):
+        return None
+    return texto
+
+
+def _competencia_atual():
+    return date.today().strftime('%Y-%m')
+
+
+def _rotulo_competencia(competencia):
+    ano, mes = competencia.split('-')
+    meses = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho',
+             'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
+    return f'{meses[int(mes) - 1]} de {ano}'
+
+
+app.jinja_env.globals['rotulo_competencia'] = _rotulo_competencia
+
+
+@app.context_processor
+def _hoje_para_formularios():
+    # Data de hoje para os campos de data já virem preenchidos.
+    return {'hoje_iso': date.today().isoformat()}
+
+
+def _situacao_cobranca(cobranca, recebido):
+    """Situação de uma cobrança a partir do que já entrou. Nada é deduzido
+    além da soma: uma cobrança sem recebimento é 'aberta', não 'caloteira'."""
+    if cobranca['cancelada_em']:
+        return 'cancelada'
+    if recebido <= 0:
+        return 'atrasada' if cobranca['vencimento'] < date.today().isoformat() else 'aberta'
+    if recebido >= cobranca['valor']:
+        return 'paga'
+    return 'parcial'
+
+
+def _cobrancas_do_mes(conn, competencia):
+    """Cobranças da competência, já com o quanto entrou e a situação."""
+    linhas = conn.execute("""
+        SELECT c.*, p.nome AS paciente_nome,
+               COALESCE((SELECT SUM(r.valor) FROM recebimentos r
+                         WHERE r.cobranca_id = c.id AND r.estornado_em IS NULL), 0) AS recebido
+        FROM cobrancas c JOIN pacientes p ON p.id = c.paciente_id
+        WHERE c.casa_id = ? AND c.competencia = ?
+        ORDER BY c.vencimento, p.nome
+    """, (casa_id_atual(), competencia)).fetchall()
+    itens = []
+    for linha in linhas:
+        item = dict(linha)
+        item['situacao'] = _situacao_cobranca(linha, linha['recebido'])
+        item['falta'] = max(0, linha['valor'] - linha['recebido'])
+        itens.append(item)
+    return itens
+
+
+def _buscar_cobranca(conn, cobranca_id):
+    return conn.execute('SELECT * FROM cobrancas WHERE id = ? AND casa_id = ?',
+                        (cobranca_id, casa_id_atual())).fetchone()
+
+
+@app.route('/financeiro')
+@login_obrigatorio
+@apenas_equipe
+@exige('gerir_financeiro')
+def financeiro_mes():
+    """As cobranças de um mês: quem já pagou, quem falta, quanto entrou."""
+    competencia = _competencia_valida(request.args.get('mes')) or _competencia_atual()
+    with get_db() as conn:
+        itens = _cobrancas_do_mes(conn, competencia)
+        contratos_sem_cobranca = conn.execute("""
+            SELECT COUNT(*) FROM contratos c WHERE c.casa_id = ? AND c.encerrado_em IS NULL
+            AND NOT EXISTS (SELECT 1 FROM cobrancas b WHERE b.contrato_id = c.id
+                            AND b.competencia = ?)
+        """, (casa_id_atual(), competencia)).fetchone()[0]
+    previsto = sum(i['valor'] for i in itens if i['situacao'] != 'cancelada')
+    recebido = sum(i['recebido'] for i in itens)
+    return render_template('financeiro/mes.html', itens=itens, competencia=competencia,
+                           previsto=previsto, recebido=recebido,
+                           contratos_sem_cobranca=contratos_sem_cobranca)
+
+
+@app.route('/financeiro/gerar', methods=['POST'])
+@login_obrigatorio
+@apenas_equipe
+@exige('gerir_financeiro')
+def gerar_cobrancas():
+    """Cria a cobrança do mês para cada contrato em vigor que ainda não tem.
+    Rodar duas vezes não duplica nem altera o que já existe."""
+    competencia = _competencia_valida(request.form.get('mes')) or _competencia_atual()
+    ano, mes = (int(parte) for parte in competencia.split('-'))
+    criadas = 0
+    with get_db() as conn:
+        contratos = conn.execute(
+            'SELECT * FROM contratos WHERE casa_id = ? AND encerrado_em IS NULL '
+            "AND data_inicio <= ?", (casa_id_atual(), f'{competencia}-31')).fetchall()
+        for contrato in contratos:
+            existe = conn.execute(
+                'SELECT 1 FROM cobrancas WHERE contrato_id = ? AND competencia = ?',
+                (contrato['id'], competencia)).fetchone()
+            if existe:
+                continue
+            vencimento = date(ano, mes, contrato['dia_vencimento']).isoformat()
+            conn.execute(
+                'INSERT INTO cobrancas (casa_id, contrato_id, paciente_id, competencia, valor, '
+                'vencimento, criado_por_id) VALUES (?,?,?,?,?,?,?)',
+                (casa_id_atual(), contrato['id'], contrato['paciente_id'], competencia,
+                 contrato['valor_mensal'], vencimento, session.get('usuario_id')))
+            criadas += 1
+        if criadas:
+            registrar_historico(conn, 'gerou', 'cobrancas', None, None,
+                                detalhe=f'{criadas} cobrança(s) de {_rotulo_competencia(competencia)}')
+        conn.commit()
+    if criadas:
+        flash(f'{criadas} cobrança(s) criada(s) para {_rotulo_competencia(competencia)}.', 'sucesso')
+    else:
+        flash('Nenhuma cobrança nova: este mês já estava gerado.', 'sucesso')
+    return redirect(url_for('financeiro_mes', mes=competencia))
+
+
+@app.route('/financeiro/cobranca/<int:cobranca_id>/receber', methods=['POST'])
+@login_obrigatorio
+@apenas_equipe
+@exige('gerir_financeiro')
+def registrar_recebimento(cobranca_id):
+    """Registra um pagamento. Aceita valor parcial: a cobrança fica 'parcial'
+    até somar o total, em vez de o sistema decidir por conta própria."""
+    with get_db() as conn:
+        cobranca = _buscar_cobranca(conn, cobranca_id)
+        if not cobranca:
+            flash('Cobrança não encontrada.', 'erro')
+            return redirect(url_for('financeiro_mes'))
+        voltar = url_for('financeiro_mes', mes=cobranca['competencia'])
+        if cobranca['cancelada_em']:
+            flash('Esta cobrança foi cancelada.', 'erro')
+            return redirect(voltar)
+        valor = _centavos(request.form.get('valor'))
+        if not valor:
+            flash('Informe o valor recebido, por exemplo 1.500,00.', 'erro')
+            return redirect(voltar)
+        data_recebimento = request.form.get('data_recebimento', '').strip() or date.today().isoformat()
+        forma = request.form.get('forma', 'pix')
+        if forma not in FORMAS_PAGAMENTO:
+            forma = 'outro'
+        conn.execute(
+            'INSERT INTO recebimentos (casa_id, cobranca_id, valor, data_recebimento, forma, '
+            'observacoes, registrado_por_id, registrado_por_nome) VALUES (?,?,?,?,?,?,?,?)',
+            (casa_id_atual(), cobranca_id, valor, data_recebimento, forma,
+             (request.form.get('observacoes') or '').strip() or None,
+             session.get('usuario_id'), session.get('usuario_nome')))
+        registrar_historico(conn, 'recebeu', 'cobranca', cobranca_id, cobranca['paciente_id'],
+                            detalhe=f'R$ {dinheiro(valor)} em {FORMAS_PAGAMENTO[forma]}')
+        conn.commit()
+    flash('Recebimento registrado.', 'sucesso')
+    return redirect(voltar)
+
+
+@app.route('/financeiro/recebimento/<int:recebimento_id>/estornar', methods=['POST'])
+@login_obrigatorio
+@apenas_equipe
+@exige('gerir_financeiro')
+def estornar_recebimento(recebimento_id):
+    """Desfaz um recebimento lançado errado sem apagar a linha: ela fica
+    marcada como estornada, com o motivo, e para de contar no total."""
+    motivo = request.form.get('motivo', '').strip()
+    with get_db() as conn:
+        recebimento = conn.execute(
+            'SELECT r.*, c.competencia, c.paciente_id FROM recebimentos r '
+            'JOIN cobrancas c ON c.id = r.cobranca_id WHERE r.id = ? AND r.casa_id = ?',
+            (recebimento_id, casa_id_atual())).fetchone()
+        if not recebimento:
+            flash('Recebimento não encontrado.', 'erro')
+            return redirect(url_for('financeiro_mes'))
+        voltar = url_for('financeiro_mes', mes=recebimento['competencia'])
+        if not motivo:
+            flash('Diga o motivo do estorno.', 'erro')
+            return redirect(voltar)
+        if recebimento['estornado_em']:
+            flash('Este recebimento já estava estornado.', 'erro')
+            return redirect(voltar)
+        registrar_historico(conn, 'estornou', 'recebimento', recebimento_id,
+                            recebimento['paciente_id'], antes=recebimento, detalhe=motivo)
+        conn.execute("UPDATE recebimentos SET estornado_em = datetime('now', 'localtime'), "
+                     'estorno_motivo = ? WHERE id = ? AND casa_id = ?',
+                     (motivo[:200], recebimento_id, casa_id_atual()))
+        conn.commit()
+    flash('Recebimento estornado. Ele continua no histórico da cobrança.', 'sucesso')
+    return redirect(voltar)
+
+
+@app.route('/financeiro/cobranca/<int:cobranca_id>/cancelar', methods=['POST'])
+@login_obrigatorio
+@apenas_equipe
+@exige('gerir_financeiro')
+def cancelar_cobranca(cobranca_id):
+    """Cancelar tira a cobrança da conta do mês sem apagá-la."""
+    motivo = request.form.get('motivo', '').strip()
+    with get_db() as conn:
+        cobranca = _buscar_cobranca(conn, cobranca_id)
+        if not cobranca:
+            flash('Cobrança não encontrada.', 'erro')
+            return redirect(url_for('financeiro_mes'))
+        voltar = url_for('financeiro_mes', mes=cobranca['competencia'])
+        if not motivo:
+            flash('Diga o motivo de cancelar a cobrança.', 'erro')
+            return redirect(voltar)
+        if cobranca['cancelada_em']:
+            return redirect(voltar)
+        registrar_historico(conn, 'cancelou', 'cobranca', cobranca_id, cobranca['paciente_id'],
+                            antes=cobranca, detalhe=motivo)
+        conn.execute("UPDATE cobrancas SET cancelada_em = datetime('now', 'localtime'), "
+                     'cancelada_motivo = ? WHERE id = ? AND casa_id = ?',
+                     (motivo[:200], cobranca_id, casa_id_atual()))
+        conn.commit()
+    flash('Cobrança cancelada. Ela continua na lista, marcada como cancelada.', 'sucesso')
+    return redirect(voltar)
+
+
+@app.route('/financeiro/cobranca/<int:cobranca_id>')
+@login_obrigatorio
+@apenas_equipe
+@exige('gerir_financeiro')
+def detalhe_cobranca(cobranca_id):
+    """Uma cobrança e os pagamentos que entraram nela."""
+    with get_db() as conn:
+        cobranca = conn.execute(
+            'SELECT c.*, p.nome AS paciente_nome FROM cobrancas c '
+            'JOIN pacientes p ON p.id = c.paciente_id WHERE c.id = ? AND c.casa_id = ?',
+            (cobranca_id, casa_id_atual())).fetchone()
+        if not cobranca:
+            flash('Cobrança não encontrada.', 'erro')
+            return redirect(url_for('financeiro_mes'))
+        recebimentos = conn.execute(
+            'SELECT * FROM recebimentos WHERE cobranca_id = ? ORDER BY data_recebimento, id',
+            (cobranca_id,)).fetchall()
+    recebido = sum(r['valor'] for r in recebimentos if not r['estornado_em'])
+    return render_template('financeiro/cobranca.html', cobranca=cobranca,
+                           recebimentos=recebimentos, recebido=recebido,
+                           falta=max(0, cobranca['valor'] - recebido),
+                           situacao=_situacao_cobranca(cobranca, recebido))
 
 
 # ============================================================================

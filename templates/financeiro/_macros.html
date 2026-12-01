@@ -1,0 +1,39 @@
+{% macro selo_cobranca(situacao) -%}
+  {%- if situacao == 'paga' -%}<span class="selo selo-ok">Paga</span>
+  {%- elif situacao == 'parcial' -%}<span class="selo selo-info">Falta parte</span>
+  {%- elif situacao == 'atrasada' -%}<span class="selo selo-atencao">Atrasada</span>
+  {%- elif situacao == 'cancelada' -%}<span class="selo">Cancelada</span>
+  {%- else -%}<span class="selo selo-info">Em aberto</span>{%- endif -%}
+{%- endmacro %}
+
+{% macro form_recebimento(cobranca_id, sugestao, ident='') -%}
+{% set uid = ident or cobranca_id %}
+<details class="dose-outro">
+  <summary class="botao botao-secundario botao-pequeno">Registrar recebimento</summary>
+  <form method="POST" action="{{ url_for('registrar_recebimento', cobranca_id=cobranca_id) }}"
+        class="dose-outro-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="form-grupo">
+      <label class="form-label" for="val-{{ uid }}">Valor recebido (R$)</label>
+      <input class="form-input" type="text" id="val-{{ uid }}" name="valor" required
+             value="{{ sugestao|dinheiro }}">
+    </div>
+    <div class="form-grupo">
+      <label class="form-label" for="dat-{{ uid }}">Quando</label>
+      <input class="form-input" type="date" id="dat-{{ uid }}" name="data_recebimento"
+             value="{{ hoje_iso }}">
+    </div>
+    <div class="form-grupo">
+      <label class="form-label" for="for-{{ uid }}">Como</label>
+      <select class="form-select" id="for-{{ uid }}" name="forma">
+        {% for chave, texto in FORMAS_PAGAMENTO.items() %}<option value="{{ chave }}">{{ texto }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="form-grupo">
+      <label class="form-label" for="obs-{{ uid }}">Observação</label>
+      <input class="form-input" type="text" id="obs-{{ uid }}" name="observacoes" maxlength="200">
+    </div>
+    <button type="submit" class="botao botao-primario botao-pequeno">Registrar</button>
+  </form>
+</details>
+{%- endmacro %}
