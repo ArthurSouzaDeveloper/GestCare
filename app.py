@@ -3130,8 +3130,17 @@ def salvar_psicologico(paciente_id):
             flash('Paciente não encontrado.', 'erro')
             return redirect(url_for('index'))
         existente = conn.execute(
-            'SELECT id FROM ficha_psicologica WHERE paciente_id = ?', (paciente_id,)
+            'SELECT id, diagnosticos_mentais, medicacao_psiquiatrica FROM ficha_psicologica '
+            'WHERE paciente_id = ?', (paciente_id,)
         ).fetchone()
+        # Diagnósticos e medicação psiquiátrica saíram do formulário: as doenças ficam
+        # em Condições e os remédios em Medicamentos. O que já estava escrito é mantido.
+        def _preservado(campo):
+            if campo in dados:
+                return dados.get(campo)
+            return existente[campo] if existente else None
+        diagnosticos = _preservado('diagnosticos_mentais')
+        medicacao = _preservado('medicacao_psiquiatrica')
         if existente:
             conn.execute('''
                 UPDATE ficha_psicologica SET
@@ -3140,8 +3149,8 @@ def salvar_psicologico(paciente_id):
                     observacoes = ?, atualizado_em = datetime('now')
                 WHERE paciente_id = ?
             ''', (
-                dados.get('antecedentes'), dados.get('diagnosticos_mentais'),
-                dados.get('medicacao_psiquiatrica'), dados.get('comportamento'),
+                dados.get('antecedentes'), diagnosticos,
+                medicacao, dados.get('comportamento'),
                 dados.get('observacoes'), paciente_id
             ))
         else:
@@ -3151,12 +3160,68 @@ def salvar_psicologico(paciente_id):
                      medicacao_psiquiatrica, comportamento, observacoes)
                 VALUES (?, ?, ?, ?, ?, ?)
             ''', (
-                paciente_id, dados.get('antecedentes'), dados.get('diagnosticos_mentais'),
-                dados.get('medicacao_psiquiatrica'), dados.get('comportamento'),
+                paciente_id, dados.get('antecedentes'), diagnosticos,
+                medicacao, dados.get('comportamento'),
                 dados.get('observacoes')
             ))
     flash('Ficha psicológica salva com sucesso!', 'sucesso')
     return redirect(url_for('detalhe_paciente', paciente_id=paciente_id))
+
+
+# Texto solto que duplica uma lista real. A equipe decide quando mover: o sistema
+# não converte nada sozinho, para não inventar diagnóstico de ninguém.
+CAMPOS_ANTIGOS = {
+    'comorbidades': ('comorbidades_dieta', 'comorbidades', 'Comorbidades'),
+    'diagnosticos_mentais': ('ficha_psicologica', 'diagnosticos_mentais', 'Diagnósticos'),
+}
+
+
+def _texto_para_itens(texto):
+    """Quebra "Obesidade, Osteoporose; Diabetes" em três itens."""
+    return [parte.strip() for parte in re.split(r'[;\n,]+', texto or '') if parte.strip()]
+
+
+@app.route('/paciente/<int:paciente_id>/condicoes/importar', methods=['POST'])
+@login_obrigatorio
+@apenas_equipe
+def importar_condicoes(paciente_id):
+    """Vira cada item da anotação antiga em uma condição e limpa o texto solto."""
+    origem = request.form.get('origem', '')
+    if origem not in CAMPOS_ANTIGOS:
+        flash('Não sei de onde mover esse texto.', 'erro')
+        return redirect(url_for('detalhe_paciente', paciente_id=paciente_id))
+    tabela, coluna, rotulo = CAMPOS_ANTIGOS[origem]
+    with get_db() as conn:
+        if not buscar_paciente_da_casa(conn, paciente_id):
+            flash('Paciente não encontrado.', 'erro')
+            return redirect(url_for('index'))
+        linha = conn.execute(
+            f'SELECT {coluna} AS texto FROM {tabela} WHERE paciente_id = ?', (paciente_id,)).fetchone()
+        itens = _texto_para_itens(linha['texto'] if linha else '')
+        if not itens:
+            flash('Não há nada para mover.', 'erro')
+            return redirect(url_for('detalhe_paciente', paciente_id=paciente_id))
+        existentes = {
+            _norm(r['nome']) for r in conn.execute(
+                'SELECT nome FROM condicoes WHERE paciente_id = ?', (paciente_id,)).fetchall()}
+        criadas = 0
+        for item in itens:
+            if _norm(item) in existentes:
+                continue
+            conn.execute(
+                'INSERT INTO condicoes (paciente_id, nome, descricao) VALUES (?, ?, ?)',
+                (paciente_id, item[:120], f'Veio de {rotulo} do cadastro antigo.'))
+            existentes.add(_norm(item))
+            criadas += 1
+        registrar_historico(conn, 'mover', 'condicao', None, paciente_id,
+                            {coluna: linha['texto']},
+                            f'{criadas} condição(ões) criada(s) a partir de {rotulo}')
+        conn.execute(f'UPDATE {tabela} SET {coluna} = NULL WHERE paciente_id = ?', (paciente_id,))
+    if criadas:
+        flash(f'{criadas} condição(ões) criada(s). O texto antigo saiu da ficha.', 'sucesso')
+    else:
+        flash('Essas condições já estavam cadastradas. O texto antigo saiu da ficha.', 'sucesso')
+    return redirect(url_for('detalhe_paciente', paciente_id=paciente_id) + '#condicoes')
 
 
 @app.route('/paciente/<int:paciente_id>/profissional/novo', methods=['POST'])
@@ -3206,8 +3271,12 @@ def salvar_dieta(paciente_id):
             flash('Paciente não encontrado.', 'erro')
             return redirect(url_for('index'))
         existente = conn.execute(
-            'SELECT id FROM comorbidades_dieta WHERE paciente_id = ?', (paciente_id,)
+            'SELECT id, comorbidades FROM comorbidades_dieta WHERE paciente_id = ?', (paciente_id,)
         ).fetchone()
+        # O formulário não pede mais comorbidades (as doenças ficam em Condições).
+        # Quando o campo não vem, o texto antigo continua guardado.
+        comorbidades = dados.get('comorbidades') if 'comorbidades' in dados \
+            else (existente['comorbidades'] if existente else None)
         if existente:
             conn.execute('''
                 UPDATE comorbidades_dieta SET
@@ -3218,7 +3287,7 @@ def salvar_dieta(paciente_id):
                 WHERE paciente_id = ?
             ''', (
                 dados.get('peso') or None, dados.get('altura') or None,
-                dados.get('comorbidades'), dados.get('restricoes_alimentares'),
+                comorbidades, dados.get('restricoes_alimentares'),
                 dados.get('dieta_especifica'), dados.get('consistencia_alimento'),
                 dados.get('alergias_alimentares'), dados.get('observacoes_nutricao'),
                 paciente_id
@@ -3232,7 +3301,7 @@ def salvar_dieta(paciente_id):
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             ''', (
                 paciente_id, dados.get('peso') or None, dados.get('altura') or None,
-                dados.get('comorbidades'), dados.get('restricoes_alimentares'),
+                comorbidades, dados.get('restricoes_alimentares'),
                 dados.get('dieta_especifica'), dados.get('consistencia_alimento'),
                 dados.get('alergias_alimentares'), dados.get('observacoes_nutricao')
             ))
