@@ -729,6 +729,35 @@ def init_db():
         cursor.execute('CREATE INDEX IF NOT EXISTS idx_historico_paciente '
                        'ON historico_alteracoes (paciente_id, id)')
 
+        # ── Financeiro (Fase 3) ───────────────────────────────────────────
+        # Um contrato por residente de cada vez: quanto a família paga por mês,
+        # em que dia vence e quem é o responsável financeiro. Encerrar um
+        # contrato nunca apaga a linha: guarda a data e o motivo, porque o
+        # valor cobrado no passado tem que continuar consultável.
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS contratos (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                casa_id INTEGER NOT NULL,
+                paciente_id INTEGER NOT NULL,
+                responsavel_nome TEXT NOT NULL,
+                responsavel_cpf TEXT,
+                responsavel_telefone TEXT,
+                valor_mensal INTEGER NOT NULL,
+                dia_vencimento INTEGER NOT NULL,
+                data_inicio TEXT NOT NULL,
+                observacoes TEXT,
+                encerrado_em TEXT,
+                encerrado_motivo TEXT,
+                criado_em TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+                criado_por_id INTEGER,
+                FOREIGN KEY (paciente_id) REFERENCES pacientes(id)
+            )
+        ''')
+        cursor.execute('CREATE INDEX IF NOT EXISTS idx_contratos_casa '
+                       'ON contratos (casa_id, encerrado_em)')
+        cursor.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_contrato_vigente '
+                       'ON contratos (paciente_id) WHERE encerrado_em IS NULL')
+
         # Correção de doses registradas pela Agenda antes desta versão: o horário
         # previsto foi gravado só como "08:00", sem data, e o painel Hoje e o portal
         # da família não as encontravam. A data vem do próprio momento do registro.
@@ -918,7 +947,7 @@ PERMISSOES = {
     'cuidador':   set(_CUIDADO_DIARIO),
     'tecnico':    set(_CLINICO),
     'enfermeiro': set(_ENFERMAGEM),
-    'admin':      set(_ENFERMAGEM) | {'administrar_casa'},
+    'admin':      set(_ENFERMAGEM) | {'administrar_casa', 'gerir_financeiro'},
 }
 
 # Perfis que trabalham na casa (não inclui responsável nem suporte).
@@ -1732,6 +1761,16 @@ def data_curta(valor):
     return completa[:5] if len(completa) == 10 else completa
 
 
+def dinheiro(centavos):
+    """150000 -> "1.500,00". O valor é guardado em centavos para não depender
+    de arredondamento de número quebrado."""
+    if centavos is None:
+        return ''
+    inteiro, resto = divmod(int(centavos), 100)
+    return f'{inteiro:,}'.replace(',', '.') + f',{resto:02d}'
+
+
+app.jinja_env.filters['dinheiro'] = dinheiro
 app.jinja_env.filters['data_br'] = data_br
 app.jinja_env.filters['data_curta'] = data_curta
 
@@ -2704,6 +2743,8 @@ def detalhe_paciente(paciente_id):
                 "tipo_pessoa = 'responsavel' AND pessoa_id = ? ORDER BY id DESC LIMIT 1",
                 (casa_id_atual(), r['id'])).fetchone()
             responsaveis.append({'id': r['id'], 'nome': r['nome'], 'verificacao': ultima})
+        # O contrato só é lido para quem cuida do financeiro da casa.
+        contrato = _contrato_vigente(conn, paciente_id) if pode('gerir_financeiro') else None
 
     return render_template(
         'paciente_detalhe.html',
@@ -2712,7 +2753,7 @@ def detalhe_paciente(paciente_id):
         total_visitas=total_visitas, total_exames=total_exames,
         total_evolucoes=total_evolucoes,
         foto_rosto=foto_rosto, verificacoes_idoso=verificacoes_idoso,
-        responsaveis_vinculados=responsaveis,
+        responsaveis_vinculados=responsaveis, contrato=contrato,
     )
 
 
@@ -3037,6 +3078,195 @@ def historico_alteracoes():
         itens.append(d)
     return render_template('historico.html', itens=itens, total=total, pagina=pagina,
                            paginas=paginas, filtro_pac=filtro_pac)
+
+
+# ============================================================================
+# FINANCEIRO — CONTRATO E MENSALIDADE
+# ============================================================================
+
+FORMAS_PAGAMENTO = {'pix': 'Pix', 'dinheiro': 'Dinheiro', 'transferencia': 'Transferência',
+                    'boleto': 'Boleto', 'cartao': 'Cartão', 'outro': 'Outro'}
+app.jinja_env.globals['FORMAS_PAGAMENTO'] = FORMAS_PAGAMENTO
+
+
+def _centavos(texto):
+    """Lê "1.500,00", "1500", "1500.50" e devolve centavos. None quando não dá
+    para entender o que foi digitado — o formulário avisa em vez de adivinhar."""
+    limpo = re.sub(r'[^0-9,.]', '', texto or '')
+    if not limpo:
+        return None
+    if ',' in limpo:                      # formato brasileiro: ponto é milhar
+        limpo = limpo.replace('.', '').replace(',', '.')
+    try:
+        valor = round(float(limpo) * 100)
+    except ValueError:
+        return None
+    return valor if valor >= 0 else None
+
+
+def _contrato_vigente(conn, paciente_id):
+    return conn.execute(
+        'SELECT c.* FROM contratos c JOIN pacientes p ON p.id = c.paciente_id '
+        'WHERE c.paciente_id = ? AND p.casa_id = ? AND c.encerrado_em IS NULL',
+        (paciente_id, casa_id_atual())).fetchone()
+
+
+def _buscar_contrato(conn, contrato_id):
+    return conn.execute('SELECT * FROM contratos WHERE id = ? AND casa_id = ?',
+                        (contrato_id, casa_id_atual())).fetchone()
+
+
+def _ler_form_contrato():
+    """Lê e confere o formulário do contrato. Devolve (dados, erro)."""
+    f = request.form
+    dados = {
+        'responsavel_nome': f.get('responsavel_nome', '').strip(),
+        'responsavel_cpf': f.get('responsavel_cpf', '').strip(),
+        'responsavel_telefone': f.get('responsavel_telefone', '').strip(),
+        'valor_mensal': _centavos(f.get('valor_mensal')),
+        'dia_vencimento': f.get('dia_vencimento', '').strip(),
+        'data_inicio': f.get('data_inicio', '').strip(),
+        'observacoes': f.get('observacoes', '').strip(),
+    }
+    if not dados['responsavel_nome']:
+        return dados, 'Diga quem é o responsável financeiro.'
+    if dados['valor_mensal'] is None or dados['valor_mensal'] <= 0:
+        return dados, 'Informe o valor da mensalidade, por exemplo 1.500,00.'
+    try:
+        dia = int(dados['dia_vencimento'])
+    except ValueError:
+        return dados, 'O dia de vencimento é um número de 1 a 28.'
+    if not 1 <= dia <= 28:
+        return dados, 'Use um dia de 1 a 28, que existe em todos os meses.'
+    dados['dia_vencimento'] = dia
+    if not dados['data_inicio']:
+        return dados, 'Informe desde quando este contrato vale.'
+    if dados['responsavel_cpf']:
+        if not cpf_valido(dados['responsavel_cpf']):
+            return dados, 'CPF inválido. Confira os números digitados.'
+        dados['responsavel_cpf'] = formatar_cpf(dados['responsavel_cpf'])
+    return dados, None
+
+
+@app.route('/financeiro/contratos')
+@login_obrigatorio
+@apenas_equipe
+@exige('gerir_financeiro')
+def listar_contratos():
+    """Contratos da casa: quem paga quanto, em que dia, e quem ainda não tem."""
+    ver_encerrados = request.args.get('ver') == 'encerrados'
+    filtro = 'c.encerrado_em IS NOT NULL' if ver_encerrados else 'c.encerrado_em IS NULL'
+    with get_db() as conn:
+        contratos = conn.execute(f'''
+            SELECT c.*, p.nome AS paciente_nome, p.ativo AS paciente_ativo
+            FROM contratos c JOIN pacientes p ON p.id = c.paciente_id
+            WHERE c.casa_id = ? AND {filtro}
+            ORDER BY p.nome
+        ''', (casa_id_atual(),)).fetchall()
+        sem_contrato = conn.execute(
+            'SELECT p.id, p.nome FROM pacientes p WHERE p.casa_id = ? AND p.ativo = 1 '
+            'AND NOT EXISTS (SELECT 1 FROM contratos c WHERE c.paciente_id = p.id '
+            'AND c.encerrado_em IS NULL) ORDER BY p.nome',
+            (casa_id_atual(),)).fetchall()
+    total_mes = sum(c['valor_mensal'] for c in contratos) if not ver_encerrados else 0
+    return render_template('financeiro/contratos.html', contratos=contratos,
+                           sem_contrato=sem_contrato, total_mes=total_mes,
+                           ver_encerrados=ver_encerrados)
+
+
+@app.route('/paciente/<int:paciente_id>/contrato/novo', methods=['GET', 'POST'])
+@login_obrigatorio
+@apenas_equipe
+@exige('gerir_financeiro')
+def novo_contrato(paciente_id):
+    with get_db() as conn:
+        paciente = buscar_paciente_da_casa(conn, paciente_id)
+        if not paciente:
+            flash('Residente não encontrado.', 'erro')
+            return redirect(url_for('listar_contratos'))
+        if _contrato_vigente(conn, paciente_id):
+            flash('Este residente já tem um contrato em vigor. Edite ou encerre o atual.', 'erro')
+            return redirect(url_for('listar_contratos'))
+        if request.method == 'POST':
+            dados, erro = _ler_form_contrato()
+            if erro:
+                flash(erro, 'erro')
+                return render_template('financeiro/contrato_form.html', paciente=paciente,
+                                       v=request.form, contrato=None)
+            cur = conn.execute(
+                'INSERT INTO contratos (casa_id, paciente_id, responsavel_nome, responsavel_cpf, '
+                'responsavel_telefone, valor_mensal, dia_vencimento, data_inicio, observacoes, '
+                'criado_por_id) VALUES (?,?,?,?,?,?,?,?,?,?)',
+                (casa_id_atual(), paciente_id, dados['responsavel_nome'], dados['responsavel_cpf'] or None,
+                 dados['responsavel_telefone'] or None, dados['valor_mensal'], dados['dia_vencimento'],
+                 dados['data_inicio'], dados['observacoes'] or None, session.get('usuario_id')))
+            registrar_historico(conn, 'criou', 'contrato', cur.lastrowid, paciente_id,
+                                detalhe=f"mensalidade de R$ {dinheiro(dados['valor_mensal'])}")
+            conn.commit()
+            flash('Contrato registrado.', 'sucesso')
+            return redirect(url_for('listar_contratos'))
+    return render_template('financeiro/contrato_form.html', paciente=paciente,
+                           v={'data_inicio': date.today().isoformat(), 'dia_vencimento': 10},
+                           contrato=None)
+
+
+@app.route('/financeiro/contrato/<int:contrato_id>/editar', methods=['GET', 'POST'])
+@login_obrigatorio
+@apenas_equipe
+@exige('gerir_financeiro')
+def editar_contrato(contrato_id):
+    with get_db() as conn:
+        contrato = _buscar_contrato(conn, contrato_id)
+        if not contrato:
+            flash('Contrato não encontrado.', 'erro')
+            return redirect(url_for('listar_contratos'))
+        paciente = buscar_paciente_da_casa(conn, contrato['paciente_id'])
+        if request.method == 'POST':
+            dados, erro = _ler_form_contrato()
+            if erro:
+                flash(erro, 'erro')
+                return render_template('financeiro/contrato_form.html', paciente=paciente,
+                                       v=request.form, contrato=contrato)
+            registrar_historico(conn, 'alterou', 'contrato', contrato_id, contrato['paciente_id'],
+                                antes=contrato,
+                                detalhe=f"mensalidade de R$ {dinheiro(dados['valor_mensal'])}")
+            conn.execute(
+                'UPDATE contratos SET responsavel_nome=?, responsavel_cpf=?, responsavel_telefone=?, '
+                'valor_mensal=?, dia_vencimento=?, data_inicio=?, observacoes=? WHERE id=? AND casa_id=?',
+                (dados['responsavel_nome'], dados['responsavel_cpf'] or None,
+                 dados['responsavel_telefone'] or None, dados['valor_mensal'], dados['dia_vencimento'],
+                 dados['data_inicio'], dados['observacoes'] or None, contrato_id, casa_id_atual()))
+            conn.commit()
+            flash('Contrato atualizado.', 'sucesso')
+            return redirect(url_for('listar_contratos'))
+    return render_template('financeiro/contrato_form.html', paciente=paciente,
+                           v=contrato, contrato=contrato)
+
+
+@app.route('/financeiro/contrato/<int:contrato_id>/encerrar', methods=['POST'])
+@login_obrigatorio
+@apenas_equipe
+@exige('gerir_financeiro')
+def encerrar_contrato(contrato_id):
+    """Encerrar não apaga: o contrato sai da lista em vigor e fica consultável,
+    porque o valor cobrado no passado precisa continuar à vista."""
+    motivo = request.form.get('motivo', '').strip()
+    if not motivo:
+        flash('Diga o motivo de encerrar o contrato.', 'erro')
+        return redirect(url_for('listar_contratos'))
+    with get_db() as conn:
+        contrato = _buscar_contrato(conn, contrato_id)
+        if not contrato or contrato['encerrado_em']:
+            flash('Contrato não encontrado.', 'erro')
+            return redirect(url_for('listar_contratos'))
+        registrar_historico(conn, 'encerrou', 'contrato', contrato_id, contrato['paciente_id'],
+                            antes=contrato, detalhe=motivo)
+        conn.execute("UPDATE contratos SET encerrado_em = datetime('now', 'localtime'), "
+                     'encerrado_motivo = ? WHERE id = ? AND casa_id = ?',
+                     (motivo[:200], contrato_id, casa_id_atual()))
+        conn.commit()
+    flash('Contrato encerrado. Ele continua na lista de encerrados.', 'sucesso')
+    return redirect(url_for('listar_contratos'))
 
 
 # ============================================================================

@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block titulo %}{% if contrato %}Editar contrato{% else %}Novo contrato{% endif %}{% endblock %}
+
+{% block conteudo %}
+<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1.5rem">
+  <div>
+    <h1 class="titulo-pagina">{% if contrato %}Editar contrato{% else %}Novo contrato{% endif %}</h1>
+    <p class="subtitulo">Mensalidade de {{ paciente.nome }}</p>
+  </div>
+  <a href="{{ url_for('listar_contratos') }}" class="botao botao-secundario">← Voltar</a>
+</div>
+
+<div class="secao secao-estreita">
+  <form method="POST">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+    <div class="form-grupo">
+      <label class="form-label" for="responsavel_nome">Responsável financeiro <span class="form-obrigatorio">*</span></label>
+      <input class="form-input" type="text" id="responsavel_nome" name="responsavel_nome"
+             required maxlength="120" value="{{ v.responsavel_nome or '' }}"
+             placeholder="Quem paga a mensalidade">
+    </div>
+
+    <div class="form-grupo">
+      <label class="form-label" for="responsavel_telefone">Telefone</label>
+      <input class="form-input" type="text" id="responsavel_telefone" name="responsavel_telefone"
+             maxlength="20" value="{{ v.responsavel_telefone or '' }}">
+    </div>
+
+    <div class="form-grupo">
+      <label class="form-label" for="responsavel_cpf">CPF do responsável</label>
+      <input class="form-input" type="text" id="responsavel_cpf" name="responsavel_cpf"
+             maxlength="14" value="{{ v.responsavel_cpf or '' }}" placeholder="000.000.000-00">
+    </div>
+
+    <div class="form-grupo">
+      <label class="form-label" for="valor_mensal">Mensalidade (R$) <span class="form-obrigatorio">*</span></label>
+      <input class="form-input" type="text" id="valor_mensal" name="valor_mensal" required
+             value="{% if v.valor_mensal is number %}{{ v.valor_mensal|dinheiro }}{% else %}{{ v.valor_mensal or '' }}{% endif %}"
+             placeholder="1.500,00">
+    </div>
+
+    <div class="form-grupo">
+      <label class="form-label" for="dia_vencimento">Dia do vencimento <span class="form-obrigatorio">*</span></label>
+      <input class="form-input" type="number" id="dia_vencimento" name="dia_vencimento"
+             min="1" max="28" required value="{{ v.dia_vencimento or 10 }}">
+      <p class="txt-meta">De 1 a 28, para existir em todos os meses.</p>
+    </div>
+
+    <div class="form-grupo">
+      <label class="form-label" for="data_inicio">Vale desde <span class="form-obrigatorio">*</span></label>
+      <input class="form-input" type="date" id="data_inicio" name="data_inicio" required
+             value="{{ v.data_inicio or '' }}">
+    </div>
+
+    <div class="form-grupo">
+      <label class="form-label" for="observacoes">Observações</label>
+      <textarea class="form-input" id="observacoes" name="observacoes" rows="3"
+                maxlength="500">{{ v.observacoes or '' }}</textarea>
+    </div>
+
+    <div class="form-botoes" style="margin-top:1.5rem">
+      <button type="submit" class="botao botao-primario">
+        {% if contrato %}Salvar contrato{% else %}Registrar contrato{% endif %}</button>
+      <a href="{{ url_for('listar_contratos') }}" class="botao botao-secundario">Cancelar</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

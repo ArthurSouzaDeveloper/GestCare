@@ -284,6 +284,24 @@
 </div>{# /ficha-principal #}
 
 <aside class="ficha-lado" aria-label="Dados do morador">
+  {% if pode('gerir_financeiro') %}
+  <section class="secao" aria-labelledby="h-fin">
+    <div class="secao-cabecalho"><h2 class="secao-titulo" id="h-fin">Mensalidade</h2></div>
+    {% if contrato %}
+    <dl class="ficha-dados">
+      <div><dt>Valor</dt><dd class="num">R$ {{ contrato.valor_mensal|dinheiro }}</dd></div>
+      <div><dt>Vence dia</dt><dd class="num">{{ contrato.dia_vencimento }}</dd></div>
+      <div><dt>Responsável financeiro</dt><dd>{{ contrato.responsavel_nome }}</dd></div>
+    </dl>
+    <a class="botao botao-secundario botao-pequeno"
+       href="{{ url_for('editar_contrato', contrato_id=contrato.id) }}">Ver contrato</a>
+    {% else %}
+    <p class="txt-meta">Nenhum contrato registrado para este residente.</p>
+    <a class="botao botao-secundario botao-pequeno"
+       href="{{ url_for('novo_contrato', paciente_id=paciente.id) }}">Registrar contrato</a>
+    {% endif %}
+  </section>
+  {% endif %}
   <section class="secao" aria-labelledby="h-dados">
     <div class="secao-cabecalho"><h2 class="secao-titulo" id="h-dados">Dados pessoais</h2></div>
     <dl class="ficha-dados">
