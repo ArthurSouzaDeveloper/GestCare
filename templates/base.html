@@ -59,7 +59,11 @@
       ('Administração', _administracao),
       ('Casa', _casa)
   ] | selectattr('1') | list %}
+<<<<<<< HEAD
   {% set destinos_extra = ([('novo_paciente', 'Cadastrar', 'plus')] if pode('cadastrar_residente') else []) + _registros + _administracao + _casa %}
+=======
+  {% set destinos_extra = [('novo_paciente', 'Cadastrar', 'plus')] + _registros + _administracao + _casa %}
+>>>>>>> origin/main
   {% if perfil == 'admin' %}
     {% set destinos_extra = destinos_extra + [('pacientes_desligados', 'Desligados', 'user-off')] %}
   {% endif %}
