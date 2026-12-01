@@ -3249,10 +3249,7 @@ def _texto_para_itens(texto):
 @app.route('/paciente/<int:paciente_id>/condicoes/importar', methods=['POST'])
 @login_obrigatorio
 @apenas_equipe
-<<<<<<< HEAD
 @exige('editar_ficha_clinica')
-=======
->>>>>>> origin/main
 def importar_condicoes(paciente_id):
     """Vira cada item da anotação antiga em uma condição e limpa o texto solto."""
     origem = request.form.get('origem', '')
