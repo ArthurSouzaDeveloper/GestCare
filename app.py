@@ -3379,6 +3379,45 @@ def _cobrancas_do_mes(conn, competencia):
     return itens
 
 
+def _em_atraso(conn, limite=None):
+    """Cobranças vencidas que ainda não foram pagas por inteiro, da mais antiga
+    para a mais nova. Uma cobrança cancelada não entra."""
+    sql = """
+        SELECT c.*, p.nome AS paciente_nome, ct.responsavel_nome, ct.responsavel_telefone,
+               COALESCE((SELECT SUM(r.valor) FROM recebimentos r
+                         WHERE r.cobranca_id = c.id AND r.estornado_em IS NULL), 0) AS recebido
+        FROM cobrancas c
+        JOIN pacientes p ON p.id = c.paciente_id
+        JOIN contratos ct ON ct.id = c.contrato_id
+        WHERE c.casa_id = ? AND c.cancelada_em IS NULL AND c.vencimento < ?
+        ORDER BY c.vencimento, p.nome
+    """
+    linhas = conn.execute(sql, (casa_id_atual(), date.today().isoformat())).fetchall()
+    atrasadas = []
+    for linha in linhas:
+        falta = linha['valor'] - linha['recebido']
+        if falta <= 0:
+            continue
+        item = dict(linha)
+        item['falta'] = falta
+        item['dias'] = (date.today() - date.fromisoformat(linha['vencimento'])).days
+        atrasadas.append(item)
+    return atrasadas[:limite] if limite else atrasadas
+
+
+@app.route('/financeiro/atrasos')
+@login_obrigatorio
+@apenas_equipe
+@exige('gerir_financeiro')
+def financeiro_atrasos():
+    """Quem está devendo, de quando e quanto. Só o que foi registrado: a tela
+    não cobra ninguém sozinha nem marca ninguém como inadimplente no cadastro."""
+    with get_db() as conn:
+        atrasadas = _em_atraso(conn)
+    return render_template('financeiro/atrasos.html', atrasadas=atrasadas,
+                           total=sum(i['falta'] for i in atrasadas))
+
+
 def _buscar_cobranca(conn, cobranca_id):
     return conn.execute('SELECT * FROM cobrancas WHERE id = ? AND casa_id = ?',
                         (cobranca_id, casa_id_atual())).fetchone()
@@ -4713,6 +4752,10 @@ def hoje():
             WHERE p.ativo = 1 AND p.casa_id = ? AND TRIM(COALESCE(e.resultado, '')) = ''
               AND TRIM(COALESCE(e.arquivo_nome, '')) = ''
             ORDER BY e.data_exame LIMIT 5''', (casa,)).fetchall()
+        atrasos_financeiro, atrasos_valor = [], 0
+        if pode('gerir_financeiro'):
+            atrasos_financeiro = _em_atraso(conn, limite=5)
+            atrasos_valor = sum(i['falta'] for i in _em_atraso(conn))
         identidades_pendentes = 0
         if session.get('usuario_perfil') == 'admin':
             identidades_pendentes = conn.execute(
@@ -4771,6 +4814,7 @@ def hoje():
                            total_pacientes=total_pacientes, recentes=recentes,
                            doses_previstas=doses_previstas, doses_registradas=doses_registradas,
                            exames_espera=exames_espera, identidades_pendentes=identidades_pendentes,
+                           atrasos_financeiro=atrasos_financeiro, atrasos_valor=atrasos_valor,
                            atividade=atividade, hoje_iso=hoje_str,
                            data_extenso=_data_extenso(agora),
                            hora=agora.strftime('%H:%M'), tolerancia=TOLERANCIA_DOSE_MIN)
