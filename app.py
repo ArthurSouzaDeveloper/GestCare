@@ -482,7 +482,8 @@ def init_db():
             pass
         # Exclusão reversível: em vez de apagar a linha, marca quando e por quem
         # foi excluído. O usuário fica fora da lista, sem acesso, e pode ser restaurado.
-        for coluna in ('excluido_em TEXT', 'excluido_por INTEGER', 'atualizado_em TEXT'):
+        for coluna in ('excluido_em TEXT', 'excluido_por INTEGER', 'atualizado_em TEXT',
+                       'senha_provisoria_em TEXT'):
             try:
                 cursor.execute(f'ALTER TABLE usuarios ADD COLUMN {coluna}')
             except Exception:
@@ -889,6 +890,26 @@ def hash_senha(senha):
 
 def verificar_senha(senha, hash_armazenado):
     return bcrypt.checkpw(senha.encode('utf-8'), hash_armazenado.encode('utf-8'))
+
+
+# Uma senha provisória criada pelo suporte vale um dia. Passado isso ela deixa
+# de abrir o sistema e é preciso pedir outra.
+HORAS_SENHA_PROVISORIA = 24
+
+
+def senha_provisoria_vencida(usuario):
+    """True quando a conta está com senha provisória e ela passou da validade."""
+    try:
+        marcada = usuario['senha_provisoria_em']
+    except (KeyError, IndexError):
+        return False
+    if not marcada:
+        return False
+    try:
+        criada = datetime.strptime(str(marcada)[:19], '%Y-%m-%d %H:%M:%S')
+    except ValueError:
+        return False
+    return datetime.now() - criada > timedelta(hours=HORAS_SENHA_PROVISORIA)
 
 
 def login_obrigatorio(f):
@@ -1449,8 +1470,9 @@ def senha_provisoria_admin_casa(casa_id, usuario_id):
             flash('Conta de administrador não encontrada nesta casa.', 'erro')
             return redirect(url_for('listar_casas'))
         senha = gerar_senha_provisoria()
-        conn.execute('UPDATE usuarios SET senha = ?, atualizado_em = datetime("now", "localtime") '
-                     'WHERE id = ?', (hash_senha(senha), alvo['id']))
+        conn.execute('UPDATE usuarios SET senha = ?, senha_provisoria_em = datetime("now", "localtime"), '
+                     'atualizado_em = datetime("now", "localtime") WHERE id = ?',
+                     (hash_senha(senha), alvo['id']))
         registrar_acesso_admin_casa(conn, casa, 'senha_provisoria', alvo)
     session['senha_provisoria'] = {'nome': alvo['nome'], 'email': alvo['email'], 'senha': senha}
     flash('Senha provisória criada. Ela aparece uma única vez nesta tela.', 'sucesso')
@@ -1504,6 +1526,14 @@ def login_casa(slug):
         if usuario and usuario['casa_id'] and (not casa or not casa['ativo']):
             flash('O acesso da sua instituição está temporariamente desativado. Contate o suporte.', 'erro')
             return render_template('login.html', casa_preselecionar=casa_pre)
+
+        if usuario and verificar_senha(senha, usuario['senha']) and senha_provisoria_vencida(usuario):
+            flash('A senha provisória venceu. Peça uma nova ao suporte.', 'erro')
+            return render_template('login.html', casa_preselecionar=casa_pre)
+
+        if usuario and verificar_senha(senha, usuario['senha']) and senha_provisoria_vencida(usuario):
+            flash('A senha provisória venceu. Peça uma nova ao suporte.', 'erro')
+            return render_template('login.html')
 
         if usuario and verificar_senha(senha, usuario['senha']):
             session.permanent = False
@@ -1798,7 +1828,8 @@ def meu_perfil():
             try:
                 if quer_trocar_senha:
                     conn.execute(
-                        'UPDATE usuarios SET nome = ?, email = ?, senha = ? WHERE id = ?',
+                        'UPDATE usuarios SET nome = ?, email = ?, senha = ?, '
+                        'senha_provisoria_em = NULL WHERE id = ?',
                         (nome, email, hash_senha(senha_nova), usuario_id)
                     )
                 else:
@@ -2326,7 +2357,8 @@ def editar_usuario(usuario_id):
             sets = ', '.join(f'{campo} = ?' for campo in novos)
             try:
                 conn.execute(
-                    f"UPDATE usuarios SET {sets}, atualizado_em = datetime('now') WHERE id = ? AND casa_id = ?",
+                    f"UPDATE usuarios SET {sets}, senha_provisoria_em = NULL, "
+                    f"atualizado_em = datetime('now') WHERE id = ? AND casa_id = ?",
                     (*novos.values(), usuario_id, casa_id_atual())
                 )
             except sqlite3.IntegrityError:
@@ -4514,8 +4546,7 @@ def visao_exames():
               'titulo': r['tipo_exame'], 'detalhe': r['laboratorio'] or '', 'data': r['data_exame'],
               'selo': 'Sem resultado' if not (r['resultado'] or '').strip() and not (r['arquivo_nome'] or '').strip() else '',
               'url': url_for('listar_exames', paciente_id=r['paciente_id'])} for r in linhas]
-    return _visao('Exames', 'microscope',
-                  'Comece pelo nome do paciente ou veja os exames que ainda estão sem resultado.',
+    return _visao('Exames', 'microscope', '',
                   [{'nome': 'situacao', 'rotulo': 'Mostrar', 'valor': situacao,
                     'opcoes': [('pendente', 'Sem resultado'), ('todos', 'Todos os exames')]}],
                   itens, total, pagina, POR_PAGINA, 'Nenhum exame com esse recorte.', 'visao_exames')
@@ -4544,7 +4575,7 @@ def visao_visitas():
               'detalhe': ' às '.join(x for x in [r['hora_entrada'], r['hora_saida']] if x) if r['hora_entrada'] else '',
               'data': r['data_visita'], 'selo': '',
               'url': url_for('listar_visitas', paciente_id=r['paciente_id'])} for r in linhas]
-    return _visao('Visitas', 'users', 'Quem visitou e quando. Abre mostrando as visitas de hoje.',
+    return _visao('Visitas', 'users', '',
                   [{'nome': 'periodo', 'rotulo': 'Período', 'valor': periodo,
                     'opcoes': [('hoje', 'Hoje'), ('7d', 'Últimos 7 dias'), ('todas', 'Todas')]}],
                   itens, total, pagina, POR_PAGINA, 'Nenhuma visita nesse período.', 'visao_visitas')
@@ -4573,7 +4604,7 @@ def visao_evolucoes():
               'detalhe': (r['descricao'] or '')[:160] + ('…' if len(r['descricao'] or '') > 160 else ''),
               'data': r['data_evolucao'], 'selo': '',
               'url': url_for('listar_evolucoes', paciente_id=r['paciente_id'])} for r in linhas]
-    return _visao('Evoluções', 'clipboard-list', 'Registros clínicos recentes de toda a casa.',
+    return _visao('Evoluções', 'clipboard-list', '',
                   [{'nome': 'periodo', 'rotulo': 'Período', 'valor': periodo,
                     'opcoes': [('24h', 'Últimas 24 horas'), ('7d', 'Últimos 7 dias'), ('todas', 'Todas')]}],
                   itens, total, pagina, POR_PAGINA, 'Nenhuma evolução nesse período.', 'visao_evolucoes')
@@ -4600,7 +4631,7 @@ def visao_medicamentos():
                   'titulo': a['medicamento'] + (f" {a['dosagem']}" if a['dosagem'] else ''),
                   'detalhe': 'Horário previsto ' + a['horario'], 'data': 'hoje', 'selo': 'Sem registro',
                   'url': url_for('detalhe_paciente', paciente_id=a['paciente_id'])} for a in parte]
-        return _visao('Medicamentos', 'pill', 'Visão geral de remédios da casa. Só leitura: registre a dose na ficha do paciente.',
+        return _visao('Medicamentos', 'pill', '',
                       filtros, itens, total, pagina, POR_PAGINA, 'Nenhuma dose pendente agora.', 'visao_medicamentos')
     where, params = _base_visao()
     where.append('m.ativo = 1')
@@ -4619,7 +4650,7 @@ def visao_medicamentos():
               'data': ('até ' + r['data_fim_tratamento']) if r['data_fim_tratamento'] else '',
               'selo': 'Antibiótico' if r['eh_antibiotico'] else '',
               'url': url_for('detalhe_paciente', paciente_id=r['paciente_id'])} for r in linhas]
-    return _visao('Medicamentos', 'pill', 'Visão geral de remédios da casa. Só leitura: registre a dose na ficha do paciente.',
+    return _visao('Medicamentos', 'pill', '',
                   filtros, itens, total, pagina, POR_PAGINA, 'Nenhum medicamento com esse recorte.', 'visao_medicamentos')
 
 

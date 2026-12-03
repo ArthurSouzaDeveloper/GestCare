@@ -2,8 +2,6 @@
 {% macro anotacao_antiga(rotulo, texto, origem, paciente_id) -%}
   <div class="dado-label">{{ rotulo }} (anotação antiga)</div>
   <div class="dado-valor form-opcao-rotulo">{{ texto }}</div>
-  <p class="txt-meta">Isto foi digitado como texto solto. As doenças agora ficam em
-    <a class="link-acao" href="#condicoes">Condições e doenças</a>, uma por uma.</p>
 {% if pode('editar_ficha_clinica') %}
   <form method="POST" action="{{ url_for('importar_condicoes', paciente_id=paciente_id) }}"
         onsubmit="return confirm('Criar uma condição para cada item desta anotação e tirar o texto da ficha?');">
@@ -223,8 +221,6 @@
       <div class="dado-item campo-largo">
         <div class="dado-label">Medicação psiquiátrica (anotação antiga)</div>
         <div class="dado-valor form-opcao-rotulo">{{ ficha_psico.medicacao_psiquiatrica }}</div>
-        <p class="txt-meta">Os remédios agora ficam em <a class="link-acao" href="#medicamentos">Medicamentos</a>,
-          com dosagem e horário. Cadastre lá e depois apague esta anotação pelo botão Editar.</p>
       </div>
       {% endif %}
       {% if ficha_psico.comportamento %}

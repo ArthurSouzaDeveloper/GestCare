@@ -11,9 +11,7 @@
   <div class="pagina-cabecalho-texto">
     <p class="pagina-sobretitulo">{{ data_extenso }} · {{ hora }}</p>
     <h1 class="titulo-pagina">Hoje</h1>
-    <p class="subtitulo">{{ session.get('casa_nome', 'Casa') }} ·
-      {% if painel_perfil == 'administracao' %}o que espera decisão da administração e como está o cuidado hoje.
-      {% else %}o que pede atenção agora e o que já foi feito no plantão.{% endif %}</p>
+    <p class="subtitulo">{{ session.get('casa_nome', 'Casa') }}</p>
   </div>
   <div class="pagina-acoes">
     <a href="{{ url_for('agenda_diaria') }}" class="botao botao-secundario">
