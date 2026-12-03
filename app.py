@@ -1,5 +1,6 @@
 import bcrypt
 import uuid
+import secrets
 import json
 import base64
 import atexit
@@ -706,6 +707,26 @@ def init_db():
                 if coluna.split()[0] not in existentes:
                     cursor.execute(f'ALTER TABLE {tabela} ADD COLUMN {coluna}')
 
+        # Auditoria dos acessos do suporte ao login do administrador da casa.
+        # Cada vez que o suporte abre a tela de acessos de uma casa ou define uma
+        # senha provisória, fica registrado aqui. Sem FK: o registro precisa
+        # sobreviver à casa e à conta que descreve.
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS acessos_admin_casa (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                casa_id INTEGER,
+                casa_nome TEXT,
+                suporte_id INTEGER,
+                suporte_nome TEXT,
+                acao TEXT NOT NULL,
+                alvo_id INTEGER,
+                alvo_email TEXT,
+                em TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+            )
+        ''')
+        cursor.execute('CREATE INDEX IF NOT EXISTS idx_acessos_admin_casa '
+                       'ON acessos_admin_casa (casa_id, id)')
+
         # Histórico de alterações: cada exclusão de registro clínico, desligamento
         # e reativação guarda quem fez, quando e uma cópia do que existia.
         # Sem FK: o histórico precisa sobreviver ao registro que descreve.
@@ -1261,6 +1282,76 @@ def toggle_casa(casa_id):
             acao = 'ativada' if novo_status else 'desativada'
             flash(f'Casa "{casa["nome"]}" {acao}.', 'sucesso')
     return redirect(url_for('listar_casas'))
+
+
+# --- Login do administrador da casa (para o suporte reenviar) ----------------
+# O login é o e-mail de acesso: pode ser mostrado e copiado. A senha é guardada
+# cifrada (bcrypt) e não existe em lugar nenhum em texto, nem para o suporte;
+# por isso o caminho de recuperação é definir uma senha provisória, que aparece
+# uma única vez na tela e deve ser trocada pelo administrador em "Meu perfil".
+
+_ALFABETO_SENHA = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789'
+
+
+def gerar_senha_provisoria():
+    """Senha fácil de ditar: duas partes de 4 caracteres, sem letras ambíguas."""
+    sorteio = ''.join(secrets.choice(_ALFABETO_SENHA) for _ in range(8))
+    return f'{sorteio[:4]}-{sorteio[4:]}'
+
+
+def registrar_acesso_admin_casa(conn, casa, acao, alvo=None):
+    conn.execute(
+        'INSERT INTO acessos_admin_casa (casa_id, casa_nome, suporte_id, suporte_nome, '
+        'acao, alvo_id, alvo_email) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        (casa['id'], casa['nome'], session.get('usuario_id'), session.get('usuario_nome'),
+         acao, (alvo['id'] if alvo else None), (alvo['email'] if alvo else None)))
+
+
+def _admins_da_casa(conn, casa_id):
+    return conn.execute(
+        "SELECT id, nome, email, ativo, criado_em FROM usuarios "
+        "WHERE casa_id = ? AND perfil = 'admin' AND excluido_em IS NULL "
+        "ORDER BY ativo DESC, id", (casa_id,)).fetchall()
+
+
+@app.route('/admin/casas/<int:casa_id>/acessos')
+@login_obrigatorio
+@apenas_superadmin
+def acessos_casa(casa_id):
+    with get_db() as conn:
+        casa = conn.execute('SELECT * FROM casas WHERE id = ?', (casa_id,)).fetchone()
+        if not casa:
+            flash('Casa não encontrada.', 'erro')
+            return redirect(url_for('listar_casas'))
+        admins = _admins_da_casa(conn, casa_id)
+        registrar_acesso_admin_casa(conn, casa, 'ver_login')
+        auditoria = conn.execute(
+            'SELECT * FROM acessos_admin_casa WHERE casa_id = ? ORDER BY id DESC LIMIT 10',
+            (casa_id,)).fetchall()
+    provisoria = session.pop('senha_provisoria', None)
+    return render_template('casa_acessos.html', casa=casa, admins=admins,
+                           auditoria=auditoria, provisoria=provisoria)
+
+
+@app.route('/admin/casas/<int:casa_id>/acessos/<int:usuario_id>/senha-provisoria', methods=['POST'])
+@login_obrigatorio
+@apenas_superadmin
+def senha_provisoria_admin_casa(casa_id, usuario_id):
+    with get_db() as conn:
+        casa = conn.execute('SELECT * FROM casas WHERE id = ?', (casa_id,)).fetchone()
+        alvo = conn.execute(
+            "SELECT id, nome, email FROM usuarios WHERE id = ? AND casa_id = ? "
+            "AND perfil = 'admin' AND excluido_em IS NULL", (usuario_id, casa_id)).fetchone()
+        if not casa or not alvo:
+            flash('Conta de administrador não encontrada nesta casa.', 'erro')
+            return redirect(url_for('listar_casas'))
+        senha = gerar_senha_provisoria()
+        conn.execute('UPDATE usuarios SET senha = ?, atualizado_em = datetime("now", "localtime") '
+                     'WHERE id = ?', (hash_senha(senha), alvo['id']))
+        registrar_acesso_admin_casa(conn, casa, 'senha_provisoria', alvo)
+    session['senha_provisoria'] = {'nome': alvo['nome'], 'email': alvo['email'], 'senha': senha}
+    flash('Senha provisória criada. Ela aparece uma única vez nesta tela.', 'sucesso')
+    return redirect(url_for('acessos_casa', casa_id=casa_id))
 
 
 # ============================================================================
