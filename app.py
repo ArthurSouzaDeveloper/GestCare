@@ -353,6 +353,14 @@ def init_db():
                 data_cadastro TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         ''')
+        # Exclusão reversível da casa: em vez de apagar, marca quando e por quem
+        # foi excluída. A casa some da lista, ninguém dela entra, e dá para restaurar.
+        for coluna in ('excluida_em TEXT', 'excluida_por INTEGER'):
+            try:
+                cursor.execute(f'ALTER TABLE casas ADD COLUMN {coluna}')
+            except Exception:
+                pass
+
         # Migration: add slug column if it doesn't exist yet (without UNIQUE — SQLite limitation)
         colunas = [r[1] for r in cursor.execute("PRAGMA table_info(casas)").fetchall()]
         if 'slug' not in colunas:
@@ -1197,14 +1205,19 @@ def slug_unico(conn, base_slug, excluir_id=None):
 @login_obrigatorio
 @apenas_superadmin
 def listar_casas():
+    ver_excluidas = request.args.get('ver') == 'excluidas'
+    filtro = 'c.excluida_em IS NOT NULL' if ver_excluidas else 'c.excluida_em IS NULL'
     with get_db() as conn:
-        casas = conn.execute('''
+        casas = conn.execute(f'''
             SELECT c.*,
                    (SELECT COUNT(*) FROM pacientes WHERE casa_id = c.id AND ativo = 1) as total_pacientes,
                    (SELECT COUNT(*) FROM usuarios WHERE casa_id = c.id AND ativo = 1) as total_usuarios
-            FROM casas c ORDER BY c.nome
+            FROM casas c WHERE {filtro} ORDER BY c.nome
         ''').fetchall()
-    return render_template('casas.html', casas=casas)
+        total_excluidas = conn.execute(
+            'SELECT COUNT(*) FROM casas WHERE excluida_em IS NOT NULL').fetchone()[0]
+    return render_template('casas.html', casas=casas, ver_excluidas=ver_excluidas,
+                           total_excluidas=total_excluidas)
 
 
 @app.route('/admin/casas/nova', methods=['GET', 'POST'])
@@ -1282,6 +1295,96 @@ def toggle_casa(casa_id):
             acao = 'ativada' if novo_status else 'desativada'
             flash(f'Casa "{casa["nome"]}" {acao}.', 'sucesso')
     return redirect(url_for('listar_casas'))
+
+
+@app.route('/admin/casas/<int:casa_id>/excluir', methods=['POST'])
+@login_obrigatorio
+@apenas_superadmin
+def excluir_casa(casa_id):
+    """Tira a casa da lista e corta o acesso de todo mundo dela. Nada é apagado:
+    dá para restaurar depois, com os mesmos dados."""
+    with get_db() as conn:
+        casa = conn.execute('SELECT * FROM casas WHERE id = ? AND excluida_em IS NULL',
+                            (casa_id,)).fetchone()
+        if not casa:
+            flash('Casa não encontrada.', 'erro')
+            return redirect(url_for('listar_casas'))
+        conn.execute("UPDATE casas SET ativo = 0, excluida_em = datetime('now', 'localtime'), "
+                     "excluida_por = ? WHERE id = ?", (session.get('usuario_id'), casa_id))
+    log.warning('casa_excluida', extra={'gc_action': 'excluir_casa',
+                'gc_user_id': session.get('usuario_id'), 'gc_casa_id': casa_id})
+    flash(f'Casa "{casa["nome"]}" excluída. Ela fica em "Excluídas" e pode ser restaurada.',
+          'sucesso')
+    return redirect(url_for('listar_casas'))
+
+
+@app.route('/admin/casas/<int:casa_id>/restaurar', methods=['POST'])
+@login_obrigatorio
+@apenas_superadmin
+def restaurar_casa(casa_id):
+    with get_db() as conn:
+        casa = conn.execute('SELECT * FROM casas WHERE id = ? AND excluida_em IS NOT NULL',
+                            (casa_id,)).fetchone()
+        if not casa:
+            flash('Só dá para restaurar uma casa que está em "Excluídas".', 'erro')
+            return redirect(url_for('listar_casas', ver='excluidas'))
+        conn.execute('UPDATE casas SET ativo = 1, excluida_em = NULL, excluida_por = NULL '
+                     'WHERE id = ?', (casa_id,))
+    flash(f'Casa "{casa["nome"]}" restaurada. O acesso voltou como era antes.', 'sucesso')
+    return redirect(url_for('listar_casas'))
+
+
+# Tabelas ligadas ao paciente: somem junto quando a casa é apagada de vez.
+_TABELAS_DO_PACIENTE = ('condicoes', 'ficha_psicologica', 'profissionais_consultados',
+                        'comorbidades_dieta', 'visitas', 'evolucoes_medicas', 'exames')
+# Estas penduram no remédio, não no paciente.
+_TABELAS_DO_MEDICAMENTO = ('horarios_medicamento', 'doses_administradas')
+
+
+@app.route('/admin/casas/<int:casa_id>/apagar', methods=['POST'])
+@login_obrigatorio
+@apenas_superadmin
+def apagar_casa_definitivo(casa_id):
+    """Apaga de vez uma casa que já está em "Excluídas", com tudo o que é dela:
+    moradores, fichas, registros, contas e fotos de identidade. Não tem volta.
+    Para confirmar, o nome da casa precisa ser digitado igual."""
+    with get_db() as conn:
+        casa = conn.execute('SELECT * FROM casas WHERE id = ? AND excluida_em IS NOT NULL',
+                            (casa_id,)).fetchone()
+        if not casa:
+            flash('Só dá para apagar de vez uma casa que já está em "Excluídas".', 'erro')
+            return redirect(url_for('listar_casas', ver='excluidas'))
+        if request.form.get('confirmacao', '').strip() != casa['nome']:
+            flash('O nome digitado não confere. A casa não foi apagada.', 'erro')
+            return redirect(url_for('listar_casas', ver='excluidas'))
+
+        # Fotos de documento e de rosto saem do disco antes das linhas do banco.
+        for v in conn.execute('SELECT * FROM verificacoes_identidade WHERE casa_id = ?',
+                              (casa_id,)).fetchall():
+            _apagar_arquivos_identidade(v['foto_documento'], v['foto_rosto'])
+
+        pacientes = [p['id'] for p in conn.execute(
+            'SELECT id FROM pacientes WHERE casa_id = ?', (casa_id,)).fetchall()]
+        if pacientes:
+            marcas = ','.join('?' * len(pacientes))
+            for tabela in _TABELAS_DO_MEDICAMENTO:
+                conn.execute(f'DELETE FROM {tabela} WHERE medicamento_id IN '
+                             f'(SELECT id FROM medicamentos WHERE paciente_id IN ({marcas}))',
+                             pacientes)
+            for tabela in _TABELAS_DO_PACIENTE + ('medicamentos',):
+                conn.execute(f'DELETE FROM {tabela} WHERE paciente_id IN ({marcas})', pacientes)
+        for tabela in ('acessos_identidade', 'verificacoes_identidade', 'consentimentos_biometria',
+                       'aceites_termo', 'historico_alteracoes', 'acessos_admin_casa',
+                       'pacientes', 'usuarios'):
+            try:
+                conn.execute(f'DELETE FROM {tabela} WHERE casa_id = ?', (casa_id,))
+            except sqlite3.OperationalError:
+                pass
+        conn.execute('DELETE FROM casas WHERE id = ?', (casa_id,))
+    log.warning('casa_apagada_definitivo', extra={'gc_action': 'apagar_casa',
+                'gc_user_id': session.get('usuario_id'), 'gc_casa_id': casa_id})
+    flash(f'Casa "{casa["nome"]}" apagada definitivamente, com todos os dados dela.', 'sucesso')
+    return redirect(url_for('listar_casas', ver='excluidas'))
 
 
 # --- Login do administrador da casa (para o suporte reenviar) ----------------
