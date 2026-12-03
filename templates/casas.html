@@ -36,6 +36,7 @@
         {% endif %}
       </div>
       <div style="display:flex;gap:.5rem">
+        <a href="{{ url_for('acessos_casa', casa_id=c.id) }}" class="botao botao-secundario botao-pequeno">Acessos</a>
         <a href="{{ url_for('editar_casa', casa_id=c.id) }}" class="botao botao-secundario botao-pequeno">Editar</a>
         <form method="POST" action="{{ url_for('toggle_casa', casa_id=c.id) }}"
               onsubmit="return confirm('{{ 'Reativar' if not c.ativo else 'Desativar' }} o acesso desta casa?');">
