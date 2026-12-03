@@ -4411,8 +4411,7 @@ def visao_exames():
               'titulo': r['tipo_exame'], 'detalhe': r['laboratorio'] or '', 'data': r['data_exame'],
               'selo': 'Sem resultado' if not (r['resultado'] or '').strip() and not (r['arquivo_nome'] or '').strip() else '',
               'url': url_for('listar_exames', paciente_id=r['paciente_id'])} for r in linhas]
-    return _visao('Exames', 'microscope',
-                  'Comece pelo nome do paciente ou veja os exames que ainda estão sem resultado.',
+    return _visao('Exames', 'microscope', '',
                   [{'nome': 'situacao', 'rotulo': 'Mostrar', 'valor': situacao,
                     'opcoes': [('pendente', 'Sem resultado'), ('todos', 'Todos os exames')]}],
                   itens, total, pagina, POR_PAGINA, 'Nenhum exame com esse recorte.', 'visao_exames')
@@ -4441,7 +4440,7 @@ def visao_visitas():
               'detalhe': ' às '.join(x for x in [r['hora_entrada'], r['hora_saida']] if x) if r['hora_entrada'] else '',
               'data': r['data_visita'], 'selo': '',
               'url': url_for('listar_visitas', paciente_id=r['paciente_id'])} for r in linhas]
-    return _visao('Visitas', 'users', 'Quem visitou e quando. Abre mostrando as visitas de hoje.',
+    return _visao('Visitas', 'users', '',
                   [{'nome': 'periodo', 'rotulo': 'Período', 'valor': periodo,
                     'opcoes': [('hoje', 'Hoje'), ('7d', 'Últimos 7 dias'), ('todas', 'Todas')]}],
                   itens, total, pagina, POR_PAGINA, 'Nenhuma visita nesse período.', 'visao_visitas')
@@ -4470,7 +4469,7 @@ def visao_evolucoes():
               'detalhe': (r['descricao'] or '')[:160] + ('…' if len(r['descricao'] or '') > 160 else ''),
               'data': r['data_evolucao'], 'selo': '',
               'url': url_for('listar_evolucoes', paciente_id=r['paciente_id'])} for r in linhas]
-    return _visao('Evoluções', 'clipboard-list', 'Registros clínicos recentes de toda a casa.',
+    return _visao('Evoluções', 'clipboard-list', '',
                   [{'nome': 'periodo', 'rotulo': 'Período', 'valor': periodo,
                     'opcoes': [('24h', 'Últimas 24 horas'), ('7d', 'Últimos 7 dias'), ('todas', 'Todas')]}],
                   itens, total, pagina, POR_PAGINA, 'Nenhuma evolução nesse período.', 'visao_evolucoes')
@@ -4497,7 +4496,7 @@ def visao_medicamentos():
                   'titulo': a['medicamento'] + (f" {a['dosagem']}" if a['dosagem'] else ''),
                   'detalhe': 'Horário previsto ' + a['horario'], 'data': 'hoje', 'selo': 'Sem registro',
                   'url': url_for('detalhe_paciente', paciente_id=a['paciente_id'])} for a in parte]
-        return _visao('Medicamentos', 'pill', 'Visão geral de remédios da casa. Só leitura: registre a dose na ficha do paciente.',
+        return _visao('Medicamentos', 'pill', '',
                       filtros, itens, total, pagina, POR_PAGINA, 'Nenhuma dose pendente agora.', 'visao_medicamentos')
     where, params = _base_visao()
     where.append('m.ativo = 1')
@@ -4516,7 +4515,7 @@ def visao_medicamentos():
               'data': ('até ' + r['data_fim_tratamento']) if r['data_fim_tratamento'] else '',
               'selo': 'Antibiótico' if r['eh_antibiotico'] else '',
               'url': url_for('detalhe_paciente', paciente_id=r['paciente_id'])} for r in linhas]
-    return _visao('Medicamentos', 'pill', 'Visão geral de remédios da casa. Só leitura: registre a dose na ficha do paciente.',
+    return _visao('Medicamentos', 'pill', '',
                   filtros, itens, total, pagina, POR_PAGINA, 'Nenhum medicamento com esse recorte.', 'visao_medicamentos')
 
 
