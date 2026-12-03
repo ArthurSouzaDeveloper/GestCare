@@ -12,7 +12,7 @@
 
 {% if provisoria %}
 <div class="secao esp-y-6" style="padding:1rem;border-left:4px solid var(--cor-primaria)">
-  <div style="font-weight:700;margin-bottom:.35rem">Senha provisória de {{ provisoria.nome }}</div>
+  <div style="font-weight:700;margin-bottom:.35rem">Senha provisória de {{ provisoria.nome }} · vale 24 horas</div>
   <p class="txt-meta" style="margin-bottom:.6rem">
     Anote ou copie agora: ela aparece uma única vez. Peça para o administrador trocá-la
     em “Meu perfil” depois de entrar.
@@ -24,7 +24,7 @@
     {% set endereco = request.host_url.rstrip('/') ~ '/entrar/' ~ (casa.slug or '') %}
     {% set mensagem = 'Login: ' ~ provisoria.email ~ '
 Senha provisória: ' ~ provisoria.senha ~ '
-Entre em ' ~ endereco ~ ' e troque a senha em Meu perfil.' %}
+Entre em ' ~ endereco ~ ' nas próximas 24 horas e troque a senha em Meu perfil.' %}
     <button type="button" class="botao botao-secundario botao-pequeno"
             data-mensagem="{{ mensagem }}"
             onclick="copiarTexto(this, this.dataset.mensagem)">Copiar mensagem pronta</button>

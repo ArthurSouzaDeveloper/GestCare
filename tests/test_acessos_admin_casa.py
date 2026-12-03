@@ -104,3 +104,50 @@ def test_senha_provisoria_tem_formato_ditavel():
     assert len(senha) == 9 and senha[4] == '-'
     assert gc.gerar_senha_provisoria() != senha
     assert not set('0O1lI') & set(senha)
+
+
+def test_senha_provisoria_para_de_valer_depois_de_um_dia(cliente):
+    entrar(cliente)
+    cliente.post('/admin/casas/1/acessos/1/senha-provisoria', data={'csrf_token': 'tok'},
+                 follow_redirects=True)
+    con = sqlite3.connect(gc.DB_PATH)
+    marcada = con.execute('SELECT senha_provisoria_em FROM usuarios WHERE id = 1').fetchone()[0]
+    con.close()
+    assert marcada  # a hora da criação fica guardada
+
+    agora = gc.datetime.now()
+    recem = {'senha_provisoria_em': agora.strftime('%Y-%m-%d %H:%M:%S')}
+    ontem = {'senha_provisoria_em': (agora - gc.timedelta(hours=25)).strftime('%Y-%m-%d %H:%M:%S')}
+    assert gc.senha_provisoria_vencida(recem) is False
+    assert gc.senha_provisoria_vencida(ontem) is True
+    assert gc.senha_provisoria_vencida({'senha_provisoria_em': None}) is False
+
+
+def test_login_recusa_senha_provisoria_vencida_e_aceita_a_nova(cliente):
+    con = sqlite3.connect(gc.DB_PATH)
+    con.execute("UPDATE usuarios SET senha = ?, senha_provisoria_em = datetime('now','localtime','-25 hours') "
+                "WHERE id = 1", (gc.hash_senha('Prov-1234'),))
+    con.commit()
+    con.close()
+
+    with cliente.session_transaction() as s:
+        s['csrf_token'] = 'tok'
+    resposta = cliente.post('/entrar/casa-a', data={'email': 'admin.a@casa.com',
+                                                    'senha': 'Prov-1234', 'csrf_token': 'tok'},
+                            follow_redirects=True)
+    corpo = resposta.get_data(as_text=True)
+    assert 'A senha provisória venceu' in corpo
+    with cliente.session_transaction() as s:
+        assert 'usuario_id' not in s
+
+    # Dentro da validade, a mesma senha entra normalmente.
+    con = sqlite3.connect(gc.DB_PATH)
+    con.execute("UPDATE usuarios SET senha_provisoria_em = datetime('now','localtime') WHERE id = 1")
+    con.commit()
+    con.close()
+    with cliente.session_transaction() as s:
+        s['csrf_token'] = 'tok'
+    cliente.post('/entrar/casa-a', data={'email': 'admin.a@casa.com', 'senha': 'Prov-1234',
+                                         'csrf_token': 'tok'}, follow_redirects=True)
+    with cliente.session_transaction() as s:
+        assert s.get('usuario_id') == 1
