@@ -1,0 +1,139 @@
+{% extends "base.html" %}
+{% block titulo %}Documentos{% endblock %}
+
+{% block conteudo %}
+<div style="margin-bottom:1rem">
+  <h1 class="titulo-pagina">Documentos</h1>
+  <p class="subtitulo" style="margin-bottom:0">
+    {% if vencidos %}<strong>{{ vencidos }}</strong> vencido{{ 's' if vencidos != 1 }} · {% endif %}
+    {{ perto }} vencendo nos próximos 30 dias
+  </p>
+</div>
+
+<form method="GET" class="secao" style="display:flex;gap:.75rem;align-items:flex-end;flex-wrap:wrap;margin-bottom:1rem">
+  <div class="form-grupo" style="margin:0">
+    <label class="form-label" for="escopo">De quem</label>
+    <select class="form-select" id="escopo" name="escopo">
+      <option value="">Todos</option>
+      <option value="casa" {{ 'selected' if escopo == 'casa' }}>Da casa</option>
+      <option value="residente" {{ 'selected' if escopo == 'residente' }}>De residentes</option>
+    </select>
+  </div>
+  <button type="submit" class="botao botao-secundario">Filtrar</button>
+</form>
+
+<div class="secao">
+  <h2 class="secao-titulo">Guardar um documento</h2>
+  <form method="POST" action="{{ url_for('novo_documento') }}" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div style="display:flex;gap:.75rem;flex-wrap:wrap">
+      <div class="form-grupo" style="margin:0">
+        <label class="form-label" for="novo_escopo">De quem <span class="form-obrigatorio">*</span></label>
+        <select class="form-select" id="novo_escopo" name="escopo" required>
+          <option value="casa">Da casa</option>
+          <option value="residente">De um residente</option>
+        </select>
+      </div>
+      <div class="form-grupo" style="margin:0">
+        <label class="form-label" for="tipo">Tipo <span class="form-obrigatorio">*</span></label>
+        <select class="form-select" id="tipo" name="tipo" required>
+          <optgroup label="Da casa">
+            {% for chave, texto in TIPOS_DOCUMENTO_CASA.items() %}
+            <option value="{{ chave }}">{{ texto }}</option>
+            {% endfor %}
+          </optgroup>
+          <optgroup label="De residente">
+            {% for chave, texto in TIPOS_DOCUMENTO_RESIDENTE.items() %}
+            <option value="{{ chave }}">{{ texto }}</option>
+            {% endfor %}
+          </optgroup>
+        </select>
+      </div>
+      <div class="form-grupo" style="margin:0">
+        <label class="form-label" for="paciente_id">Residente</label>
+        <select class="form-select" id="paciente_id" name="paciente_id">
+          <option value="">—</option>
+          {% for p in pacientes %}
+          <option value="{{ p.id }}">{{ p.nome }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-grupo" style="margin:0">
+        <label class="form-label" for="emitido_em">Emitido em</label>
+        <input class="form-input" type="date" id="emitido_em" name="emitido_em">
+      </div>
+      <div class="form-grupo" style="margin:0">
+        <label class="form-label" for="vence_em">Vence em</label>
+        <input class="form-input" type="date" id="vence_em" name="vence_em">
+      </div>
+    </div>
+    <div style="display:flex;gap:.75rem;flex-wrap:wrap;align-items:flex-end;margin-top:.75rem">
+      <div class="form-grupo" style="margin:0;flex:1;min-width:14rem">
+        <label class="form-label" for="descricao">Observação</label>
+        <input class="form-input" type="text" id="descricao" name="descricao" maxlength="200">
+      </div>
+      <div class="form-grupo" style="margin:0">
+        <label class="form-label" for="arquivo">Arquivo (PDF ou imagem)</label>
+        <input class="form-input" type="file" id="arquivo" name="arquivo"
+               accept=".pdf,.png,.jpg,.jpeg,.webp">
+      </div>
+      <button type="submit" class="botao botao-primario">Guardar</button>
+    </div>
+    <p class="txt-meta">Sem data de validade o sistema não inventa uma: o documento fica
+      marcado como sem data e não entra nos avisos.</p>
+  </form>
+</div>
+
+<div class="secao">
+  {% if documentos %}
+  <ul class="med-lista">
+    {% for d in documentos %}
+    <li class="med-item">
+      <div>
+        <strong>{{ d.tipo_nome }}</strong>
+        {% if d.situacao == 'vencido' %}<span class="selo selo-critico">Vencido</span>
+        {% elif d.situacao in ('vence_hoje', 'vence_perto') %}<span class="selo selo-atencao">{{ d.situacao_texto }}</span>
+        {% elif d.situacao == 'sem_data' %}<span class="selo">Sem validade</span>{% endif %}
+        {% if d.excluido_em %}<span class="selo">Excluído</span>{% endif %}
+        <p class="med-instrucao">
+          {{ d.paciente_nome or 'Documento da casa' }}
+          {% if d.vence_em %} · {{ d.situacao_texto }}{% endif %}
+          {% if d.emitido_em %} · emitido em {{ d.emitido_em|data_br }}{% endif %}
+        </p>
+        {% if d.descricao %}<p class="txt-meta">{{ d.descricao }}</p>{% endif %}
+        {% if d.excluido_em %}<p class="txt-meta">Excluído em {{ d.excluido_em|data_br }}. Motivo: {{ d.excluido_motivo }}</p>{% endif %}
+      </div>
+      <div class="med-acoes" style="flex-wrap:wrap;gap:.35rem">
+        {% if d.arquivo_nome %}
+        <a class="botao botao-secundario botao-pequeno"
+           href="{{ url_for('arquivo_documento', documento_id=d.id) }}" target="_blank" rel="noopener">Abrir</a>
+        {% endif %}
+        {% if d.excluido_em %}
+        <form method="POST" action="{{ url_for('restaurar_documento', documento_id=d.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="botao botao-secundario botao-pequeno">Restaurar</button>
+        </form>
+        {% else %}
+        <form method="POST" action="{{ url_for('atualizar_validade_documento', documento_id=d.id) }}"
+              style="display:flex;gap:.35rem">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input class="form-input" type="date" name="vence_em" required style="width:10rem">
+          <button type="submit" class="botao botao-secundario botao-pequeno">Nova validade</button>
+        </form>
+        <form method="POST" action="{{ url_for('excluir_documento', documento_id=d.id) }}"
+              style="display:flex;gap:.35rem">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input class="form-input" type="text" name="motivo" required maxlength="200"
+                 placeholder="Motivo" style="width:9rem">
+          <button type="submit" class="botao botao-secundario botao-pequeno">Excluir</button>
+        </form>
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="txt-meta">Nenhum documento guardado ainda.</p>
+  {% endif %}
+</div>
+{% endblock %}
