@@ -3763,6 +3763,173 @@ def cancelar_ocorrencia(ocorrencia_id):
 
 
 # ============================================================================
+# RELATÓRIOS
+# ============================================================================
+# Três relatórios de leitura, sem nada escrito no banco: ocupação da casa,
+# ocorrências do mês e doses não administradas. Eles contam o que a equipe
+# registrou — não corrigem, não interpretam e não dizem se está certo ou
+# errado. Cada um baixa em CSV para quem precisar levar o número adiante.
+
+
+def _mes_do_pedido():
+    """O mês pedido na URL, ou o atual. Mês inventado vira o atual."""
+    pedido = (request.args.get('mes') or '').strip()
+    if len(pedido) == 7 and pedido[4] == '-' and pedido[:4].isdigit() and pedido[5:].isdigit():
+        if 1 <= int(pedido[5:]) <= 12:
+            return pedido
+    return date.today().strftime('%Y-%m')
+
+
+def _csv(nome, cabecalho, linhas):
+    import csv
+    import io
+    buffer = io.StringIO()
+    escritor = csv.writer(buffer, delimiter=';')
+    escritor.writerow(cabecalho)
+    escritor.writerows(linhas)
+    # BOM para o Excel em português abrir com acento certo.
+    dados = '\ufeff' + buffer.getvalue()
+    return app.response_class(dados, mimetype='text/csv; charset=utf-8', headers={
+        'Content-Disposition': f'attachment; filename="{nome}.csv"'})
+
+
+@app.route('/relatorios')
+@login_obrigatorio
+@apenas_equipe
+@exige('administrar_casa')
+def relatorios():
+    return render_template('relatorios/index.html', mes=_mes_do_pedido())
+
+
+@app.route('/relatorios/ocupacao')
+@login_obrigatorio
+@apenas_equipe
+@exige('administrar_casa')
+def relatorio_ocupacao():
+    """Quantos moram na casa, onde estão e em que grau. Tudo contado agora,
+    nada guardado."""
+    casa = casa_id_atual()
+    mes = _mes_do_pedido()
+    with get_db() as conn:
+        quartos = _mapa_quartos(conn, casa)
+        conta = _conta_equipe(conn, casa)
+        sem_leito = len(_sem_leito(conn, casa))
+        entradas = conn.execute(
+            "SELECT nome, date(data_cadastro) AS quando FROM pacientes "
+            "WHERE casa_id = ? AND strftime('%Y-%m', data_cadastro) = ? "
+            'ORDER BY data_cadastro', (casa, mes)).fetchall()
+        saidas = conn.execute(
+            'SELECT nome, COALESCE(data_desligamento, date(desligado_em)) AS quando, '
+            'motivo_desligamento FROM pacientes WHERE casa_id = ? AND desligado_em IS NOT NULL '
+            "AND strftime('%Y-%m', COALESCE(data_desligamento, desligado_em)) = ? "
+            'ORDER BY desligado_em', (casa, mes)).fetchall()
+        moradores = conn.execute('SELECT COUNT(*) FROM pacientes WHERE ativo = 1 AND casa_id = ?',
+                                 (casa,)).fetchone()[0]
+    leitos = sum(x['ocupados'] + x['livres'] for x in quartos)
+    ocupados = sum(x['ocupados'] for x in quartos)
+    if request.args.get('csv'):
+        linhas = [[f'Quarto {x["q"]["nome"]}', x['ocupados'] + x['livres'], x['ocupados'],
+                   x['livres']] for x in quartos]
+        linhas.append(['TOTAL', leitos, ocupados, leitos - ocupados])
+        return _csv(f'ocupacao-{mes}', ['Quarto', 'Leitos', 'Ocupados', 'Livres'], linhas)
+    return render_template('relatorios/ocupacao.html', mes=mes, quartos=quartos, conta=conta,
+                           moradores=moradores, leitos=leitos, ocupados=ocupados,
+                           livres=leitos - ocupados, sem_leito=sem_leito,
+                           entradas=entradas, saidas=saidas,
+                           ocupacao_pct=round(ocupados * 100 / leitos) if leitos else None)
+
+
+@app.route('/relatorios/ocorrencias')
+@login_obrigatorio
+@apenas_equipe
+@exige('administrar_casa')
+def relatorio_ocorrencias():
+    """O que aconteceu no mês, por tipo e por gravidade. Registro cancelado
+    fica de fora da conta e é mostrado à parte, para o número não sumir sem
+    explicação."""
+    casa = casa_id_atual()
+    mes = _mes_do_pedido()
+    with get_db() as conn:
+        linhas = conn.execute("""
+            SELECT o.*, p.nome AS paciente_nome FROM ocorrencias o
+            JOIN pacientes p ON p.id = o.paciente_id
+            WHERE o.casa_id = ? AND strftime('%Y-%m', o.ocorrido_em) = ?
+            ORDER BY o.ocorrido_em""", (casa, mes)).fetchall()
+    validas = [o for o in linhas if not o['cancelada_em']]
+    canceladas = [o for o in linhas if o['cancelada_em']]
+    por_tipo = {}
+    for o in validas:
+        por_tipo[o['tipo']] = por_tipo.get(o['tipo'], 0) + 1
+    por_gravidade = {g: sum(1 for o in validas if o['gravidade'] == g) for g in GRAVIDADES}
+    vigilancia_devida = [o for o in validas if o['vigilancia_devida']]
+    if request.args.get('csv'):
+        return _csv(f'ocorrencias-{mes}',
+                    ['Quando', 'Residente', 'Tipo', 'Gravidade', 'Houve lesão', 'Local',
+                     'Vigilância devida', 'Vigilância comunicada em', 'Descrição'],
+                    [[o['ocorrido_em'], o['paciente_nome'],
+                      TIPOS_OCORRENCIA.get(o['tipo'], o['tipo']),
+                      GRAVIDADES.get(o['gravidade'], o['gravidade']),
+                      'sim' if o['houve_lesao'] else 'não', o['local'] or '',
+                      'sim' if o['vigilancia_devida'] else 'não',
+                      o['vigilancia_comunicada_em'] or '', o['descricao']] for o in validas])
+    return render_template('relatorios/ocorrencias.html', mes=mes, validas=validas,
+                           canceladas=canceladas,
+                           por_tipo=sorted(por_tipo.items(), key=lambda i: -i[1]),
+                           por_gravidade=por_gravidade,
+                           vigilancia_devida=vigilancia_devida,
+                           vigilancia_pendente=[o for o in vigilancia_devida
+                                                if not o['vigilancia_comunicada_em']])
+
+
+@app.route('/relatorios/doses')
+@login_obrigatorio
+@apenas_equipe
+@exige('administrar_casa')
+def relatorio_doses():
+    """As doses que a equipe registrou como não administradas ou recusadas no
+    mês, com o motivo que ela escreveu. O relatório não procura dose que
+    ninguém registrou: isso é outra coisa, e o painel Hoje é que mostra."""
+    casa = casa_id_atual()
+    mes = _mes_do_pedido()
+    with get_db() as conn:
+        linhas = conn.execute("""
+            SELECT d.horario_previsto, d.horario_administrado, d.resultado, d.motivo,
+                   d.administrado_por, m.nome AS medicamento, m.dosagem,
+                   p.nome AS paciente_nome
+            FROM doses_administradas d
+            JOIN medicamentos m ON m.id = d.medicamento_id
+            JOIN pacientes p ON p.id = m.paciente_id
+            WHERE p.casa_id = ? AND d.resultado IN ('nao_dada', 'recusada')
+              AND strftime('%Y-%m', d.horario_previsto) = ?
+            ORDER BY d.horario_previsto""", (casa, mes)).fetchall()
+        total_mes = conn.execute("""
+            SELECT COUNT(*) FROM doses_administradas d
+            JOIN medicamentos m ON m.id = d.medicamento_id
+            JOIN pacientes p ON p.id = m.paciente_id
+            WHERE p.casa_id = ? AND strftime('%Y-%m', d.horario_previsto) = ?""",
+            (casa, mes)).fetchone()[0]
+    por_motivo = {}
+    for l in linhas:
+        chave = l['motivo'] or ('recusada' if l['resultado'] == 'recusada' else 'outro')
+        por_motivo[chave] = por_motivo.get(chave, 0) + 1
+    por_residente = {}
+    for l in linhas:
+        por_residente[l['paciente_nome']] = por_residente.get(l['paciente_nome'], 0) + 1
+    if request.args.get('csv'):
+        return _csv(f'doses-nao-administradas-{mes}',
+                    ['Horário previsto', 'Registrado em', 'Residente', 'Medicamento',
+                     'Resultado', 'Motivo', 'Quem registrou'],
+                    [[l['horario_previsto'], l['horario_administrado'] or '', l['paciente_nome'],
+                      f'{l["medicamento"]} {l["dosagem"] or ""}'.strip(),
+                      'Recusada' if l['resultado'] == 'recusada' else 'Não administrada',
+                      MOTIVOS_DOSE.get(l['motivo'], l['motivo'] or ''),
+                      l['administrado_por'] or ''] for l in linhas])
+    return render_template('relatorios/doses.html', mes=mes, linhas=linhas, total_mes=total_mes,
+                           por_motivo=sorted(por_motivo.items(), key=lambda i: -i[1]),
+                           por_residente=sorted(por_residente.items(), key=lambda i: -i[1]))
+
+
+# ============================================================================
 # DOCUMENTOS COM VALIDADE
 # ============================================================================
 # Papel que vence: alvará, AVCB, laudo, contrato, carteirinha. O arquivo fica

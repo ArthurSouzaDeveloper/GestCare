@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% from "relatorios/_mes.html" import seletor_mes %}
+{% block titulo %}Ocupação da casa{% endblock %}
+
+{% block conteudo %}
+{{ seletor_mes('relatorio_ocupacao', mes, 'Ocupação da casa',
+   moradores ~ ' morador' ~ ('es' if moradores != 1 else '') ~ ' · ' ~ ocupados ~ ' de ' ~ leitos ~ ' leitos ocupados') }}
+
+<div class="secao">
+  <h2 class="secao-titulo">Agora</h2>
+  <ul class="med-lista">
+    <li class="med-item"><div><strong>Moradores ativos</strong></div>
+      <div class="med-acoes"><span class="selo">{{ moradores }}</span></div></li>
+    <li class="med-item"><div><strong>Leitos em uso na casa</strong>
+      <p class="txt-meta">{{ ocupados }} ocupados · {{ livres }} livres</p></div>
+      <div class="med-acoes"><span class="selo">{{ leitos }}</span></div></li>
+    <li class="med-item"><div><strong>Taxa de ocupação</strong>
+      <p class="txt-meta">{% if ocupacao_pct is none %}Sem leitos cadastrados, então não há taxa
+        para calcular.{% else %}Dos leitos cadastrados em quartos em uso.{% endif %}</p></div>
+      <div class="med-acoes"><span class="selo">{{ ocupacao_pct ~ '%' if ocupacao_pct is not none else '—' }}</span></div></li>
+    {% if sem_leito %}
+    <li class="med-item"><div><strong>Moradores ainda sem leito</strong>
+      <p class="txt-meta">Não entram na conta de ocupação.</p></div>
+      <div class="med-acoes"><span class="selo selo-atencao">{{ sem_leito }}</span></div></li>
+    {% endif %}
+  </ul>
+</div>
+
+<div class="secao">
+  <h2 class="secao-titulo">Por quarto</h2>
+  {% if quartos %}
+  <ul class="med-lista">
+    {% for x in quartos %}
+    <li class="med-item">
+      <div><strong>Quarto {{ x.q.nome }}</strong>
+        <p class="txt-meta">{{ x.ocupados }} ocupado{{ 's' if x.ocupados != 1 }}
+          · {{ x.livres }} livre{{ 's' if x.livres != 1 }}</p></div>
+      <div class="med-acoes"><span class="selo">{{ x.ocupados + x.livres }} leito{{ 's' if (x.ocupados + x.livres) != 1 }}</span></div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="txt-meta">Nenhum quarto cadastrado ainda.</p>
+  {% endif %}
+</div>
+
+<div class="secao">
+  <h2 class="secao-titulo">Por grau de dependência</h2>
+  <ul class="med-lista">
+    {% for l in conta.linhas %}
+    <li class="med-item">
+      <div><strong>{{ GRAUS_DEPENDENCIA[l.grau] }}</strong></div>
+      <div class="med-acoes"><span class="selo">{{ l.residentes }}</span></div>
+    </li>
+    {% endfor %}
+    {% if conta.sem_grau %}
+    <li class="med-item"><div><strong>Sem grau avaliado</strong></div>
+      <div class="med-acoes"><span class="selo selo-atencao">{{ conta.sem_grau }}</span></div></li>
+    {% endif %}
+  </ul>
+</div>
+
+<div class="secao">
+  <h2 class="secao-titulo">Entradas e saídas do mês</h2>
+  {% if entradas or saidas %}
+  <ul class="med-lista">
+    {% for e in entradas %}
+    <li class="med-item"><div><strong>{{ e.nome }}</strong>
+      <p class="txt-meta">Entrou em {{ e.quando|data_br }}</p></div>
+      <div class="med-acoes"><span class="selo">Entrada</span></div></li>
+    {% endfor %}
+    {% for s in saidas %}
+    <li class="med-item"><div><strong>{{ s.nome }}</strong>
+      <p class="txt-meta">Saiu em {{ s.quando|data_br }}{% if s.motivo_desligamento %} · {{ s.motivo_desligamento }}{% endif %}</p></div>
+      <div class="med-acoes"><span class="selo">Saída</span></div></li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="txt-meta">Ninguém entrou nem saiu neste mês.</p>
+  {% endif %}
+</div>
+{% endblock %}

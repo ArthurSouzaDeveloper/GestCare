@@ -1,0 +1,18 @@
+{% macro seletor_mes(endpoint, mes, titulo, subtitulo) %}
+<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;gap:1rem;flex-wrap:wrap">
+  <div>
+    <h1 class="titulo-pagina">{{ titulo }}</h1>
+    <p class="subtitulo" style="margin-bottom:0">{{ subtitulo }}</p>
+  </div>
+  <div style="display:flex;gap:.5rem;align-items:flex-end;flex-wrap:wrap">
+    <form method="GET" style="display:flex;gap:.35rem;align-items:flex-end">
+      <div class="form-grupo" style="margin:0">
+        <label class="form-label" for="mes">Mês</label>
+        <input class="form-input" type="month" id="mes" name="mes" value="{{ mes }}">
+      </div>
+      <button type="submit" class="botao botao-secundario">Ver</button>
+    </form>
+    <a class="botao botao-secundario" href="{{ url_for(endpoint, mes=mes, csv=1) }}">Baixar CSV</a>
+  </div>
+</div>
+{% endmacro %}
