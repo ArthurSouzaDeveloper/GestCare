@@ -300,7 +300,7 @@
     <a class="botao botao-secundario botao-pequeno"
        href="{{ url_for('editar_contrato', contrato_id=contrato.id) }}">Ver contrato</a>
     {% else %}
-    <p class="txt-meta">Nenhum contrato registrado para este residente.</p>
+    <p class="vazio-linha">Nenhum contrato registrado para este residente.</p>
     <a class="botao botao-secundario botao-pequeno"
        href="{{ url_for('novo_contrato', paciente_id=paciente.id) }}">Registrar contrato</a>
     {% endif %}

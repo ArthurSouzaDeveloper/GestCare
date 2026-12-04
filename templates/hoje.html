@@ -118,8 +118,8 @@
         </div>
       </div>
       {% else %}
-      <p class="vazio-linha painel-corpo">Nenhuma passagem escrita nas últimas 24 horas.
-        {% if pode('passar_plantao') %}<a href="{{ url_for('novo_plantao') }}">Escrever passagem</a>.{% endif %}</p>
+      <p class="vazio-linha painel-corpo"><span>Nenhuma passagem escrita nas últimas 24 horas.</span>
+        {% if pode('passar_plantao') %}<span><a href="{{ url_for('novo_plantao') }}">Escrever passagem</a>.</span>{% endif %}</p>
       {% endif %}
     </section>
 

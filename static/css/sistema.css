@@ -613,7 +613,13 @@ body { background: var(--canvas); }
 .vazio-icone .ti { width: 20px; height: 20px; }
 .vazio-titulo { font-size: var(--txt-base); font-weight: 600; margin-bottom: 4px; }
 .vazio-texto { font-size: var(--txt-md); color: var(--texto-secundario); max-width: 46ch; margin: 0 auto var(--esp-4); }
-.vazio-linha { padding: var(--esp-4) 0; font-size: var(--txt-md); color: var(--texto-secundario); display: flex; align-items: center; gap: 8px; }
+/* linha de "não há nada aqui": sempre centrada, dentro de painel ou de lista */
+.vazio-linha {
+  padding: var(--esp-5) var(--esp-4); margin: 0;
+  font-size: var(--txt-md); color: var(--texto-secundario);
+  display: flex; align-items: center; justify-content: center; flex-wrap: wrap;
+  gap: 8px; text-align: center; text-wrap: balance;
+}
 .vazio-linha .ti { width: 16px; height: 16px; color: var(--risco-baixo); }
 
 /* aviso flutuante */
@@ -930,7 +936,7 @@ a.stat-card:hover { background: var(--superficie-afundada); }
 .botao-fantasma.txt-risco:hover { background: var(--risco-alto-bg); }
 .ident-grupo-titulo { font-size: var(--txt-2xs); letter-spacing: .06em; }
 .ident-item { background: var(--superficie-afundada); border-color: var(--borda-sutil); border-radius: var(--raio-md); }
-.lista-vazia-linha { text-align: left; padding: var(--esp-2) 0 var(--esp-3); color: var(--texto-secundario); font-size: var(--txt-md); }
+.lista-vazia-linha { text-align: center; text-wrap: balance; padding: var(--esp-5) var(--esp-4); color: var(--texto-secundario); font-size: var(--txt-md); }
 .grade-2 { gap: 4px var(--esp-5); }
 
 @media (max-width: 639px) {

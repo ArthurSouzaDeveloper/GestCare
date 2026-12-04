@@ -28,7 +28,7 @@
 .fam-bloco-titulo { font-size: 1.125rem; font-weight: var(--peso-titulo); margin: 0; }
 .fam-mais { margin-left: auto; color: var(--acao-sutil-texto); font-weight: var(--peso-titulo); font-size: var(--txt-base); text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; padding: var(--esp-2) 0; }
 .fam-bloco-corpo { padding: var(--esp-1) var(--esp-4) var(--esp-3); }
-.fam-vazio { color: var(--texto-secundario); padding: var(--esp-3) 0; margin: 0; }
+.fam-vazio { color: var(--texto-secundario); padding: var(--esp-4) var(--esp-3); margin: 0; text-align: center; text-wrap: balance; }
 :root[data-direcao="B"] .fam-bloco { background: transparent; border: 0; border-top: 2px solid var(--texto-primario); border-radius: 0; }
 :root[data-direcao="B"] .fam-bloco-topo { padding-inline: 2px; }
 :root[data-direcao="B"] .fam-bloco-corpo { padding-inline: 2px; }

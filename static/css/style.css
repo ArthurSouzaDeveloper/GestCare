@@ -1405,7 +1405,7 @@ button, input, select, textarea { font-family: inherit; }
 .ident-status-aprovado { background: var(--cor-sucesso-bg); color: var(--cor-sucesso); }
 .ident-status-recusado { background: var(--cor-erro-bg); color: var(--cor-erro); }
 .ident-status-sem { background: var(--cor-canvas); color: var(--cor-texto-suave); }
-.ident-vazio { font-size: .88rem; color: var(--cor-texto-suave); margin: 0; }
+.ident-vazio { font-size: .88rem; color: var(--cor-texto-suave); margin: 0; text-align: center; text-wrap: balance; }
 .ident-fotos { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; margin-bottom: 1rem; }
 .ident-fotos figure { margin: 0; background: var(--cor-card); border: 1px solid var(--cor-borda); border-radius: var(--raio); padding: .5rem; }
 .ident-fotos img { width: 100%; max-height: 420px; object-fit: contain; display: block; border-radius: var(--raio-xs); background: var(--cor-canvas); }
