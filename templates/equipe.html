@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block titulo %}Cuidadores por turno{% endblock %}
+
+{% block conteudo %}
+<div style="margin-bottom:1rem">
+  <h1 class="titulo-pagina">Cuidadores por turno</h1>
+  <p class="subtitulo" style="margin-bottom:0">
+    Pela conta desta casa: <strong>{{ conta.total_cuidadores }}</strong>
+    cuidador{{ 'es' if conta.total_cuidadores != 1 }} por turno
+  </p>
+</div>
+
+<div class="secao">
+  <ul class="med-lista">
+    {% for l in conta.linhas %}
+    <li class="med-item">
+      <div>
+        <strong>{{ GRAUS_DEPENDENCIA[l.grau] }}</strong>
+        <p class="txt-meta">{{ l.residentes }} residente{{ 's' if l.residentes != 1 }}
+          · 1 cuidador para cada {{ l.por_cuidador }}</p>
+      </div>
+      <div class="med-acoes">
+        <span class="selo">{{ l.cuidadores }} cuidador{{ 'es' if l.cuidadores != 1 }}</span>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  <p class="txt-meta">A conta arredonda para cima: 11 residentes de grau II, a 10 por cuidador,
+    dão 2. Esta é a conta dos números que a casa confirmou abaixo — ela não diz que a casa
+    está regular nem substitui a avaliação de quem fiscaliza.</p>
+</div>
+
+{% if conta.sem_grau %}
+<div class="secao">
+  <h2 class="secao-titulo">Sem grau avaliado <span class="contador">{{ conta.sem_grau }}</span></h2>
+  <p class="txt-meta">Estas pessoas ainda não entram na conta, porque o grau é uma avaliação da
+    equipe e o sistema não deduz grau de ninguém.</p>
+  <ul class="med-lista">
+    {% for p in sem_grau %}
+    <li class="med-item">
+      <div><strong>{{ p.nome }}</strong>
+        {% if p.quarto %}<p class="txt-meta">Quarto {{ p.quarto }}</p>{% endif %}</div>
+      {% if pode('editar_ficha_clinica') %}
+      <div class="med-acoes">
+        <a class="botao botao-secundario botao-pequeno"
+           href="{{ url_for('avaliar_grau', paciente_id=p.id) }}">Avaliar o grau</a>
+      </div>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+<div class="secao secao-estreita">
+  <h2 class="secao-titulo">Os números desta casa</h2>
+  <p class="txt-meta">Quantos residentes de cada grau um cuidador atende, na conta acima. Vêm
+    preenchidos com os números do art. 16, II da RDC 502/2021 da Anvisa (1 cuidador para cada
+    20, 10 e 6 residentes dos graus I, II e III). Confira na norma e ajuste se a sua casa
+    trabalha com outro número. No texto da norma, o grau I aparece com
+    carga horária de 8 horas por dia, e não "por turno" como os graus II e III; esta conta trata
+    os três do mesmo jeito, então confira essa diferença antes de usar o número do grau I.</p>
+  <form method="POST" action="{{ url_for('salvar_parametros_equipe') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div style="display:flex;gap:.75rem;flex-wrap:wrap;align-items:flex-end">
+      {% for campo, rotulo in [('por_cuidador_i', 'Grau I'), ('por_cuidador_ii', 'Grau II'),
+                               ('por_cuidador_iii', 'Grau III')] %}
+      <div class="form-grupo" style="margin:0">
+        <label class="form-label" for="{{ campo }}">{{ rotulo }}</label>
+        <input class="form-input" type="number" id="{{ campo }}" name="{{ campo }}"
+               min="1" max="100" required value="{{ conta.parametros[campo] }}" style="width:7rem">
+      </div>
+      {% endfor %}
+      <button type="submit" class="botao botao-primario">Guardar</button>
+    </div>
+  </form>
+  {% if conta.parametros.atualizado_em %}
+  <p class="txt-meta" style="margin-top:.75rem">Confirmados por
+    {{ conta.parametros.atualizado_por or 'alguém da casa' }} em
+    {{ conta.parametros.atualizado_em|data_br }}.</p>
+  {% endif %}
+</div>
+{% endblock %}

@@ -27,6 +27,10 @@
   <a href="{{ url_for('nova_ocorrencia', paciente_id=paciente.id) }}" class="botao botao-secundario">
     Registrar ocorrência</a>
   {% endif %}
+  {% if pode('editar_ficha_clinica') %}
+  <a href="{{ url_for('avaliar_grau', paciente_id=paciente.id) }}" class="botao botao-secundario">
+    {% if paciente.grau_dependencia %}Grau {{ paciente.grau_dependencia }}{% else %}Avaliar o grau{% endif %}</a>
+  {% endif %}
   {% if pode('prescrever_medicamento') %}
   <button type="button" class="botao botao-primario" onclick="abrirModal('modal-medicamento')">
     Medicamento</button>
