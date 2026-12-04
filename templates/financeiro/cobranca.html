@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% from "financeiro/_macros.html" import selo_cobranca, form_recebimento %}
+{% block titulo %}Cobrança de {{ cobranca.paciente_nome }}{% endblock %}
+
+{% block conteudo %}
+<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1.5rem">
+  <div>
+    <h1 class="titulo-pagina">{{ cobranca.paciente_nome }} {{ selo_cobranca(situacao) }}</h1>
+    <p class="subtitulo">Mensalidade de {{ rotulo_competencia(cobranca.competencia) }}</p>
+  </div>
+  <a href="{{ url_for('financeiro_mes', mes=cobranca.competencia) }}" class="botao botao-secundario">← Voltar</a>
+</div>
+
+<div class="secao" style="margin-bottom:1rem">
+  <dl class="ficha-dados">
+    <div><dt>Valor</dt><dd class="num">R$ {{ cobranca.valor|dinheiro }}</dd></div>
+    <div><dt>Vencimento</dt><dd class="num">{{ cobranca.vencimento|data_br }}</dd></div>
+    <div><dt>Recebido</dt><dd class="num">R$ {{ recebido|dinheiro }}</dd></div>
+    <div><dt>Falta</dt><dd class="num">R$ {{ falta|dinheiro }}</dd></div>
+  </dl>
+  {% if cobranca.cancelada_em %}
+  <p class="txt-meta">Cancelada em {{ cobranca.cancelada_em|data_br }} · {{ cobranca.cancelada_motivo }}</p>
+  {% else %}
+  <div class="med-acoes" style="margin-top:.75rem">
+    {% if situacao != 'paga' %}{{ form_recebimento(cobranca.id, falta, 'det') }}{% endif %}
+    <details class="dose-outro">
+      <summary class="botao botao-fantasma botao-pequeno">Cancelar cobrança</summary>
+      <form method="POST" action="{{ url_for('cancelar_cobranca', cobranca_id=cobranca.id) }}"
+            class="dose-outro-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-grupo">
+          <label class="form-label" for="mot-cob">Motivo <span class="form-obrigatorio">*</span></label>
+          <input class="form-input" type="text" id="mot-cob" name="motivo" maxlength="200" required
+                 placeholder="Ex.: mês não cobrado por acordo">
+        </div>
+        <p class="txt-meta">A cobrança sai da conta do mês e continua na lista, marcada como cancelada.</p>
+        <button type="submit" class="botao botao-secundario botao-pequeno">Cancelar cobrança</button>
+      </form>
+    </details>
+  </div>
+  {% endif %}
+</div>
+
+<div class="secao secao-lista">
+  <div class="secao-cabecalho"><h2 class="secao-titulo">Pagamentos</h2></div>
+  {% if recebimentos %}
+  <ul class="med-lista">
+    {% for r in recebimentos %}
+    <li class="med-item">
+      <div>
+        <strong class="num">R$ {{ r.valor|dinheiro }}</strong>
+        {% if r.estornado_em %}<span class="selo">Estornado</span>{% endif %}
+        <p class="med-instrucao">
+          {{ r.data_recebimento|data_br }} · {{ FORMAS_PAGAMENTO.get(r.forma, r.forma) }}
+          {% if r.registrado_por_nome %} · registrado por {{ r.registrado_por_nome }}{% endif %}
+        </p>
+        {% if r.observacoes %}<p class="txt-meta">{{ r.observacoes }}</p>{% endif %}
+        {% if r.estornado_em %}<p class="txt-meta">Estornado em {{ r.estornado_em|data_br }} · {{ r.estorno_motivo }}</p>{% endif %}
+      </div>
+      {% if not r.estornado_em %}
+      <div class="med-acoes">
+        <details class="dose-outro">
+          <summary class="botao botao-fantasma botao-pequeno">Estornar</summary>
+          <form method="POST" action="{{ url_for('estornar_recebimento', recebimento_id=r.id) }}"
+                class="dose-outro-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="form-grupo">
+              <label class="form-label" for="est-{{ r.id }}">Motivo <span class="form-obrigatorio">*</span></label>
+              <input class="form-input" type="text" id="est-{{ r.id }}" name="motivo"
+                     maxlength="200" required placeholder="Ex.: lançado no residente errado">
+            </div>
+            <p class="txt-meta">O pagamento para de contar, mas continua aqui com o motivo.</p>
+            <button type="submit" class="botao botao-secundario botao-pequeno">Estornar</button>
+          </form>
+        </details>
+      </div>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="txt-meta">Nenhum pagamento registrado nesta cobrança.</p>
+  {% endif %}
+</div>
+{% endblock %}

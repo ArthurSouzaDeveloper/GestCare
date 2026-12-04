@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% from "financeiro/_macros.html" import selo_cobranca, form_recebimento %}
+{% block titulo %}Mensalidades{% endblock %}
+
+{% block conteudo %}
+<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;gap:1rem;flex-wrap:wrap">
+  <div>
+    <h1 class="titulo-pagina">Mensalidades</h1>
+    <p class="subtitulo" style="margin-bottom:0">{{ rotulo_competencia(competencia) }}</p>
+  </div>
+  <form method="GET" style="display:flex;gap:.5rem;align-items:flex-end;flex-wrap:wrap">
+    <label class="form-label" for="mes">Mês</label>
+    <input class="form-input" type="month" id="mes" name="mes" value="{{ competencia }}">
+    <button type="submit" class="botao botao-secundario">Ver</button>
+  </form>
+</div>
+
+<div class="secao" style="margin-bottom:1rem">
+  <dl class="ficha-dados">
+    <div><dt>Previsto no mês</dt><dd class="num">R$ {{ previsto|dinheiro }}</dd></div>
+    <div><dt>Recebido</dt><dd class="num">R$ {{ recebido|dinheiro }}</dd></div>
+    <div><dt>Falta entrar</dt><dd class="num">R$ {{ (previsto - recebido)|dinheiro }}</dd></div>
+  </dl>
+  {% if contratos_sem_cobranca %}
+  <form method="POST" action="{{ url_for('gerar_cobrancas') }}" style="margin-top:.75rem">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="mes" value="{{ competencia }}">
+    <button type="submit" class="botao botao-primario">
+      Gerar as {{ contratos_sem_cobranca }} cobrança{{ 's' if contratos_sem_cobranca != 1 }} que faltam</button>
+    <p class="txt-meta">Cria uma cobrança por contrato em vigor que ainda não tem a deste mês. Rodar de novo não duplica.</p>
+  </form>
+  {% endif %}
+</div>
+
+<div class="secao">
+  {% if itens %}
+  <ul class="med-lista">
+    {% for i in itens %}
+    <li class="med-item">
+      <div>
+        <strong>{{ i.paciente_nome }}</strong> {{ selo_cobranca(i.situacao) }}
+        <p class="med-instrucao">
+          R$ {{ i.valor|dinheiro }} · vence em {{ i.vencimento|data_br }}
+          {% if i.recebido %} · recebido R$ {{ i.recebido|dinheiro }}{% endif %}
+          {% if i.falta and i.situacao != 'cancelada' %} · falta R$ {{ i.falta|dinheiro }}{% endif %}
+        </p>
+        {% if i.cancelada_em %}<p class="txt-meta">Cancelada · {{ i.cancelada_motivo }}</p>{% endif %}
+      </div>
+      <div class="med-acoes">
+        <a class="botao botao-fantasma botao-pequeno"
+           href="{{ url_for('detalhe_cobranca', cobranca_id=i.id) }}">Ver</a>
+        {% if i.situacao not in ('paga', 'cancelada') %}
+          {{ form_recebimento(i.id, i.falta) }}
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="txt-meta">Nenhuma cobrança neste mês ainda.</p>
+  {% endif %}
+</div>
+{% endblock %}
