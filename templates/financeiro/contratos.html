@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block titulo %}Contratos{% endblock %}
+
+{% block conteudo %}
+<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;gap:1rem;flex-wrap:wrap">
+  <div>
+    <h1 class="titulo-pagina">Contratos</h1>
+    <p class="subtitulo" style="margin-bottom:0">
+      {% if ver_encerrados %}
+        {{ contratos|length }} contrato{{ 's' if contratos|length != 1 else '' }} encerrado{{ 's' if contratos|length != 1 else '' }}
+      {% else %}
+        {{ contratos|length }} em vigor · <strong>R$ {{ total_mes|dinheiro }}</strong> por mês
+      {% endif %}
+    </p>
+  </div>
+</div>
+
+<nav class="abas-usuarios" aria-label="Filtrar contratos">
+  <a href="{{ url_for('listar_contratos') }}" class="aba-usuarios {{ '' if ver_encerrados else 'ativa' }}"
+     {% if not ver_encerrados %}aria-current="page"{% endif %}>Em vigor</a>
+  <a href="{{ url_for('listar_contratos', ver='encerrados') }}" class="aba-usuarios {{ 'ativa' if ver_encerrados else '' }}"
+     {% if ver_encerrados %}aria-current="page"{% endif %}>Encerrados</a>
+</nav>
+
+{% if sem_contrato and not ver_encerrados %}
+<div class="secao" style="margin-bottom:1rem">
+  <h2 class="secao-titulo">Sem contrato</h2>
+  <p class="txt-meta">Estes residentes ainda não têm mensalidade registrada.</p>
+  <ul class="med-lista">
+    {% for p in sem_contrato %}
+    <li class="med-item">
+      <div><strong>{{ p.nome }}</strong></div>
+      <div class="med-acoes">
+        <a class="botao botao-secundario botao-pequeno"
+           href="{{ url_for('novo_contrato', paciente_id=p.id) }}">Registrar contrato</a>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+<div class="secao">
+  {% if contratos %}
+  <ul class="med-lista">
+    {% for c in contratos %}
+    <li class="med-item">
+      <div>
+        <strong>{{ c.paciente_nome }}</strong>
+        <p class="med-instrucao">
+          R$ {{ c.valor_mensal|dinheiro }} por mês · vence todo dia <span class="num">{{ c.dia_vencimento }}</span>
+        </p>
+        <p class="txt-meta">
+          Responsável: {{ c.responsavel_nome }}{% if c.responsavel_telefone %} · {{ c.responsavel_telefone }}{% endif %}
+          · desde {{ c.data_inicio|data_br }}
+        </p>
+        {% if c.encerrado_em %}
+        <p class="txt-meta">Encerrado em {{ c.encerrado_em|data_br }} · {{ c.encerrado_motivo }}</p>
+        {% endif %}
+        {% if c.observacoes %}<p class="txt-meta">{{ c.observacoes }}</p>{% endif %}
+      </div>
+      {% if not c.encerrado_em %}
+      <div class="med-acoes">
+        <a class="botao botao-secundario botao-pequeno"
+           href="{{ url_for('editar_contrato', contrato_id=c.id) }}">Editar</a>
+        <details class="dose-outro">
+          <summary class="botao botao-fantasma botao-pequeno">Encerrar</summary>
+          <form method="POST" action="{{ url_for('encerrar_contrato', contrato_id=c.id) }}"
+                class="dose-outro-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="form-grupo">
+              <label class="form-label" for="mot-{{ c.id }}">Motivo <span class="form-obrigatorio">*</span></label>
+              <input class="form-input" type="text" id="mot-{{ c.id }}" name="motivo"
+                     maxlength="200" required placeholder="Ex.: residente desligado">
+            </div>
+            <p class="txt-meta">O contrato sai da lista em vigor e continua consultável em Encerrados.</p>
+            <button type="submit" class="botao botao-secundario botao-pequeno">Encerrar contrato</button>
+          </form>
+        </details>
+      </div>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="txt-meta">
+    {% if ver_encerrados %}Nenhum contrato encerrado.{% else %}Nenhum contrato em vigor ainda.{% endif %}
+  </p>
+  {% endif %}
+</div>
+{% endblock %}
