@@ -835,6 +835,40 @@ def init_db():
         cursor.execute('CREATE INDEX IF NOT EXISTS idx_recebimentos_cobranca '
                        'ON recebimentos (cobranca_id)')
 
+        # ── Ocorrências ───────────────────────────────────────────────────
+        # Queda, lesão, intercorrência: o que fugiu do esperado no cuidado.
+        # O sistema não decide nada clínico: ele guarda o que a pessoa
+        # registrou e, para queda com lesão, marca que a notificação à
+        # vigilância sanitária é devida — quem notifica é a casa.
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS ocorrencias (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                casa_id INTEGER NOT NULL,
+                paciente_id INTEGER NOT NULL,
+                tipo TEXT NOT NULL,
+                gravidade TEXT NOT NULL DEFAULT 'leve',
+                ocorrido_em TEXT NOT NULL,
+                local TEXT,
+                descricao TEXT NOT NULL,
+                providencias TEXT,
+                houve_lesao INTEGER NOT NULL DEFAULT 0,
+                familia_avisada_em TEXT,
+                vigilancia_devida INTEGER NOT NULL DEFAULT 0,
+                vigilancia_comunicada_em TEXT,
+                vigilancia_protocolo TEXT,
+                cancelada_em TEXT,
+                cancelada_motivo TEXT,
+                registrado_por_id INTEGER,
+                registrado_por_nome TEXT,
+                criado_em TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+                FOREIGN KEY (paciente_id) REFERENCES pacientes(id)
+            )
+        ''')
+        cursor.execute('CREATE INDEX IF NOT EXISTS idx_ocorrencias_casa '
+                       'ON ocorrencias (casa_id, ocorrido_em)')
+        cursor.execute('CREATE INDEX IF NOT EXISTS idx_ocorrencias_paciente '
+                       'ON ocorrencias (paciente_id, ocorrido_em)')
+
         # Correção de doses registradas pela Agenda antes desta versão: o horário
         # previsto foi gravado só como "08:00", sem data, e o painel Hoje e o portal
         # da família não as encontravam. A data vem do próprio momento do registro.
@@ -1036,7 +1070,8 @@ NOMES_PERFIL = {
 
 # O que cada perfil pode fazer. Sempre acrescentando: quem está acima tem tudo
 # do de baixo.
-_CUIDADO_DIARIO = {'ver_residentes', 'registrar_dose', 'registrar_visita', 'registrar_evolucao'}
+_CUIDADO_DIARIO = {'ver_residentes', 'registrar_dose', 'registrar_visita', 'registrar_evolucao',
+                   'registrar_ocorrencia'}
 _CLINICO = _CUIDADO_DIARIO | {'registrar_exame', 'editar_ficha_clinica'}
 _ENFERMAGEM = _CLINICO | {'prescrever_medicamento', 'cadastrar_residente'}
 
@@ -3354,6 +3389,224 @@ def historico_alteracoes():
 
 
 # ============================================================================
+# OCORRÊNCIAS
+# ============================================================================
+
+TIPOS_OCORRENCIA = {
+    'queda': 'Queda',
+    'lesao': 'Lesão de pele',
+    'intercorrencia': 'Intercorrência clínica',
+    'engasgo': 'Engasgo ou broncoaspiração',
+    'erro_medicacao': 'Erro de medicação',
+    'agressao': 'Agressão ou conflito',
+    'evasao': 'Saída sem acompanhamento',
+    'internacao': 'Internação ou ida ao hospital',
+    'obito': 'Óbito',
+    'outro': 'Outro',
+}
+GRAVIDADES = {'leve': 'Leve', 'moderada': 'Moderada', 'grave': 'Grave'}
+app.jinja_env.globals['TIPOS_OCORRENCIA'] = TIPOS_OCORRENCIA
+app.jinja_env.globals['GRAVIDADES'] = GRAVIDADES
+
+
+def _ler_form_ocorrencia():
+    """Lê e confere o formulário de ocorrência. Devolve (dados, erro).
+    Nada é preenchido por dedução: o que a pessoa não disser fica vazio."""
+    f = request.form
+    dados = {
+        'tipo': f.get('tipo', ''),
+        'gravidade': f.get('gravidade', 'leve'),
+        'ocorrido_em': f.get('ocorrido_em', '').strip(),
+        'local': f.get('local', '').strip(),
+        'descricao': f.get('descricao', '').strip(),
+        'providencias': f.get('providencias', '').strip(),
+        'houve_lesao': 1 if f.get('houve_lesao') else 0,
+        'familia_avisada': 1 if f.get('familia_avisada') else 0,
+    }
+    if dados['tipo'] not in TIPOS_OCORRENCIA:
+        return dados, 'Escolha o tipo da ocorrência.'
+    if dados['gravidade'] not in GRAVIDADES:
+        return dados, 'Escolha a gravidade.'
+    if not dados['ocorrido_em']:
+        return dados, 'Diga quando aconteceu.'
+    if dados['ocorrido_em'][:16] > datetime.now().strftime('%Y-%m-%dT%H:%M'):
+        return dados, 'A data e a hora não podem estar no futuro.'
+    if len(dados['descricao']) < 5:
+        return dados, 'Descreva o que aconteceu.'
+    return dados, None
+
+
+def _vigilancia_devida(dados):
+    """Queda com lesão é o caso em que a casa precisa notificar a vigilância
+    sanitária. O sistema só MARCA que isso é devido, com o registro de quando
+    a casa comunicou; ele não notifica ninguém por conta própria."""
+    return 1 if (dados['tipo'] == 'queda' and dados['houve_lesao']) else 0
+
+
+def _buscar_ocorrencia(conn, ocorrencia_id):
+    return conn.execute(
+        'SELECT o.*, p.nome AS paciente_nome, p.quarto FROM ocorrencias o '
+        'JOIN pacientes p ON p.id = o.paciente_id WHERE o.id = ? AND o.casa_id = ?',
+        (ocorrencia_id, casa_id_atual())).fetchone()
+
+
+@app.route('/ocorrencias')
+@login_obrigatorio
+@apenas_equipe
+def listar_ocorrencias():
+    """Todas as ocorrências da casa, da mais recente para a mais antiga."""
+    filtro_tipo = request.args.get('tipo')
+    filtro_pac = request.args.get('paciente', type=int)
+    where, params = ['o.casa_id = ?'], [casa_id_atual()]
+    if filtro_tipo in TIPOS_OCORRENCIA:
+        where.append('o.tipo = ?'); params.append(filtro_tipo)
+    if filtro_pac:
+        where.append('o.paciente_id = ?'); params.append(filtro_pac)
+    with get_db() as conn:
+        ocorrencias = conn.execute(f"""
+            SELECT o.*, p.nome AS paciente_nome, p.quarto FROM ocorrencias o
+            JOIN pacientes p ON p.id = o.paciente_id
+            WHERE {' AND '.join(where)}
+            ORDER BY o.ocorrido_em DESC LIMIT 100
+        """, params).fetchall()
+        pacientes = _pacientes_da_casa(conn)
+        vigilancia_pendente = conn.execute(
+            'SELECT COUNT(*) FROM ocorrencias WHERE casa_id = ? AND vigilancia_devida = 1 '
+            'AND vigilancia_comunicada_em IS NULL AND cancelada_em IS NULL',
+            (casa_id_atual(),)).fetchone()[0]
+    return render_template('ocorrencias.html', ocorrencias=ocorrencias, pacientes=pacientes,
+                           filtro_tipo=filtro_tipo, filtro_pac=filtro_pac,
+                           vigilancia_pendente=vigilancia_pendente)
+
+
+@app.route('/paciente/<int:paciente_id>/ocorrencia/nova', methods=['GET', 'POST'])
+@login_obrigatorio
+@apenas_equipe
+@exige('registrar_ocorrencia')
+def nova_ocorrencia(paciente_id):
+    with get_db() as conn:
+        paciente = buscar_paciente_da_casa(conn, paciente_id)
+        if not paciente:
+            flash('Residente não encontrado.', 'erro')
+            return redirect(url_for('listar_ocorrencias'))
+        if request.method == 'POST':
+            dados, erro = _ler_form_ocorrencia()
+            if erro:
+                flash(erro, 'erro')
+                return render_template('ocorrencia_form.html', paciente=paciente, v=request.form)
+            cur = conn.execute(
+                'INSERT INTO ocorrencias (casa_id, paciente_id, tipo, gravidade, ocorrido_em, local, '
+                'descricao, providencias, houve_lesao, familia_avisada_em, vigilancia_devida, '
+                'registrado_por_id, registrado_por_nome) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                (casa_id_atual(), paciente_id, dados['tipo'], dados['gravidade'],
+                 dados['ocorrido_em'], dados['local'] or None, dados['descricao'],
+                 dados['providencias'] or None, dados['houve_lesao'],
+                 datetime.now().strftime('%Y-%m-%d %H:%M') if dados['familia_avisada'] else None,
+                 _vigilancia_devida(dados), session.get('usuario_id'), session.get('usuario_nome')))
+            registrar_historico(conn, 'registrou', 'ocorrencia', cur.lastrowid, paciente_id,
+                                detalhe=TIPOS_OCORRENCIA[dados['tipo']])
+            conn.commit()
+            if _vigilancia_devida(dados):
+                flash('Ocorrência registrada. Queda com lesão: a casa precisa notificar a '
+                      'vigilância sanitária — registre aqui quando tiver notificado.', 'erro')
+            else:
+                flash('Ocorrência registrada.', 'sucesso')
+            return redirect(url_for('detalhe_ocorrencia', ocorrencia_id=cur.lastrowid))
+    return render_template('ocorrencia_form.html', paciente=paciente,
+                           v={'ocorrido_em': datetime.now().strftime('%Y-%m-%dT%H:%M'),
+                              'gravidade': 'leve'})
+
+
+@app.route('/ocorrencia/<int:ocorrencia_id>')
+@login_obrigatorio
+@apenas_equipe
+def detalhe_ocorrencia(ocorrencia_id):
+    with get_db() as conn:
+        ocorrencia = _buscar_ocorrencia(conn, ocorrencia_id)
+    if not ocorrencia:
+        flash('Ocorrência não encontrada.', 'erro')
+        return redirect(url_for('listar_ocorrencias'))
+    return render_template('ocorrencia_detalhe.html', o=ocorrencia)
+
+
+@app.route('/ocorrencia/<int:ocorrencia_id>/familia', methods=['POST'])
+@login_obrigatorio
+@apenas_equipe
+@exige('registrar_ocorrencia')
+def marcar_familia_avisada(ocorrencia_id):
+    """Registra que a casa avisou a família. Quem avisa é a pessoa; aqui só
+    fica o registro de quando foi."""
+    with get_db() as conn:
+        ocorrencia = _buscar_ocorrencia(conn, ocorrencia_id)
+        if not ocorrencia:
+            flash('Ocorrência não encontrada.', 'erro')
+            return redirect(url_for('listar_ocorrencias'))
+        if not ocorrencia['familia_avisada_em']:
+            conn.execute("UPDATE ocorrencias SET familia_avisada_em = datetime('now', 'localtime') "
+                         'WHERE id = ? AND casa_id = ?', (ocorrencia_id, casa_id_atual()))
+            registrar_historico(conn, 'avisou a família', 'ocorrencia', ocorrencia_id,
+                                ocorrencia['paciente_id'])
+            conn.commit()
+    return redirect(url_for('detalhe_ocorrencia', ocorrencia_id=ocorrencia_id))
+
+
+@app.route('/ocorrencia/<int:ocorrencia_id>/vigilancia', methods=['POST'])
+@login_obrigatorio
+@apenas_equipe
+@apenas_admin
+def marcar_vigilancia(ocorrencia_id):
+    """Guarda quando a casa notificou a vigilância sanitária e o protocolo.
+    O sistema nunca notifica sozinho: isto é o registro de um ato da casa."""
+    quando = request.form.get('quando', '').strip()
+    protocolo = request.form.get('protocolo', '').strip()
+    with get_db() as conn:
+        ocorrencia = _buscar_ocorrencia(conn, ocorrencia_id)
+        if not ocorrencia:
+            flash('Ocorrência não encontrada.', 'erro')
+            return redirect(url_for('listar_ocorrencias'))
+        voltar = url_for('detalhe_ocorrencia', ocorrencia_id=ocorrencia_id)
+        if not quando:
+            flash('Diga em que dia a vigilância foi notificada.', 'erro')
+            return redirect(voltar)
+        conn.execute('UPDATE ocorrencias SET vigilancia_comunicada_em = ?, vigilancia_protocolo = ? '
+                     'WHERE id = ? AND casa_id = ?',
+                     (quando, protocolo[:100] or None, ocorrencia_id, casa_id_atual()))
+        registrar_historico(conn, 'notificou a vigilância', 'ocorrencia', ocorrencia_id,
+                            ocorrencia['paciente_id'], detalhe=protocolo or None)
+        conn.commit()
+    flash('Notificação à vigilância registrada.', 'sucesso')
+    return redirect(voltar)
+
+
+@app.route('/ocorrencia/<int:ocorrencia_id>/cancelar', methods=['POST'])
+@login_obrigatorio
+@apenas_equipe
+@apenas_admin
+def cancelar_ocorrencia(ocorrencia_id):
+    """Para um registro feito por engano. Não apaga: marca com o motivo, para
+    que o que foi escrito sobre o cuidado de alguém continue rastreável."""
+    motivo = request.form.get('motivo', '').strip()
+    with get_db() as conn:
+        ocorrencia = _buscar_ocorrencia(conn, ocorrencia_id)
+        if not ocorrencia:
+            flash('Ocorrência não encontrada.', 'erro')
+            return redirect(url_for('listar_ocorrencias'))
+        voltar = url_for('detalhe_ocorrencia', ocorrencia_id=ocorrencia_id)
+        if not motivo:
+            flash('Diga o motivo de cancelar o registro.', 'erro')
+            return redirect(voltar)
+        if not ocorrencia['cancelada_em']:
+            registrar_historico(conn, 'cancelou', 'ocorrencia', ocorrencia_id,
+                                ocorrencia['paciente_id'], antes=ocorrencia, detalhe=motivo)
+            conn.execute("UPDATE ocorrencias SET cancelada_em = datetime('now', 'localtime'), "
+                         'cancelada_motivo = ? WHERE id = ? AND casa_id = ?',
+                         (motivo[:200], ocorrencia_id, casa_id_atual()))
+            conn.commit()
+    flash('Registro cancelado. Ele continua na lista, marcado.', 'sucesso')
+    return redirect(voltar)
+
+
+# ============================================================================
 # FINANCEIRO — CONTRATO E MENSALIDADE
 # ============================================================================
 
@@ -4978,6 +5231,16 @@ def hoje():
             WHERE p.ativo = 1 AND p.casa_id = ? AND TRIM(COALESCE(e.resultado, '')) = ''
               AND TRIM(COALESCE(e.arquivo_nome, '')) = ''
             ORDER BY e.data_exame LIMIT 5''', (casa,)).fetchall()
+        ocorrencias_recentes = conn.execute('''
+            SELECT o.id, o.tipo, o.gravidade, o.ocorrido_em, o.vigilancia_devida,
+                   o.vigilancia_comunicada_em, p.nome AS paciente, p.quarto
+            FROM ocorrencias o JOIN pacientes p ON p.id = o.paciente_id
+            WHERE o.casa_id = ? AND o.cancelada_em IS NULL
+              AND datetime(o.ocorrido_em) >= datetime('now', 'localtime', '-1 day')
+            ORDER BY o.ocorrido_em DESC LIMIT 5''', (casa,)).fetchall()
+        vigilancia_pendente = conn.execute(
+            'SELECT COUNT(*) FROM ocorrencias WHERE casa_id = ? AND vigilancia_devida = 1 '
+            'AND vigilancia_comunicada_em IS NULL AND cancelada_em IS NULL', (casa,)).fetchone()[0]
         atrasos_financeiro, atrasos_valor = [], 0
         if pode('gerir_financeiro'):
             atrasos_financeiro = _em_atraso(conn, limite=5)
@@ -5041,6 +5304,8 @@ def hoje():
                            doses_previstas=doses_previstas, doses_registradas=doses_registradas,
                            exames_espera=exames_espera, identidades_pendentes=identidades_pendentes,
                            atrasos_financeiro=atrasos_financeiro, atrasos_valor=atrasos_valor,
+                           ocorrencias_recentes=ocorrencias_recentes,
+                           vigilancia_pendente=vigilancia_pendente,
                            atividade=atividade, hoje_iso=hoje_str,
                            data_extenso=_data_extenso(agora),
                            hora=agora.strftime('%H:%M'), tolerancia=TOLERANCIA_DOSE_MIN)

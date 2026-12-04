@@ -23,6 +23,10 @@
   <a href="{{ url_for('editar_paciente', paciente_id=paciente.id) }}" class="botao botao-secundario">
     Editar cadastro</a>
   {% endif %}
+  {% if pode('registrar_ocorrencia') %}
+  <a href="{{ url_for('nova_ocorrencia', paciente_id=paciente.id) }}" class="botao botao-secundario">
+    Registrar ocorrência</a>
+  {% endif %}
   {% if pode('prescrever_medicamento') %}
   <button type="button" class="botao botao-primario" onclick="abrirModal('modal-medicamento')">
     Medicamento</button>
