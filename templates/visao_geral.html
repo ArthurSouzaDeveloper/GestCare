@@ -5,7 +5,7 @@
 <div class="pagina-cabecalho">
   <div class="pagina-cabecalho-texto">
     <h1 class="titulo-pagina"><svg class="ti" aria-hidden="true"><use href="#ti-{{ icone }}"/></svg> {{ titulo }}</h1>
-    <p class="subtitulo">{{ subtitulo }}</p>
+    {% if subtitulo %}<p class="subtitulo">{{ subtitulo }}</p>{% endif %}
   </div>
 </div>
 
