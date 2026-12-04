@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block titulo %}Leito de {{ paciente.nome }}{% endblock %}
+
+{% block conteudo %}
+<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1.5rem;gap:1rem;flex-wrap:wrap">
+  <div>
+    <h1 class="titulo-pagina">Leito de {{ paciente.nome }}</h1>
+    <p class="subtitulo" style="margin-bottom:0">Agora: {{ onde }}</p>
+  </div>
+  <a href="{{ url_for('listar_quartos') }}" class="botao botao-secundario">← Voltar</a>
+</div>
+
+<div class="secao secao-estreita">
+  <form method="POST">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="form-grupo">
+      <label class="form-label" for="leito_id">Para onde <span class="form-obrigatorio">*</span></label>
+      <select class="form-select" id="leito_id" name="leito_id" required>
+        <option value="">Escolha o leito</option>
+        {% for item in quartos %}
+          {% for l in item.leitos if not l.desativado_em and (not l.paciente_id or l.paciente_id == paciente.id) %}
+          <option value="{{ l.id }}" {{ 'selected' if l.paciente_id == paciente.id }}>
+            Quarto {{ item.q.nome }} · leito {{ l.nome }}{{ ' (onde está)' if l.paciente_id == paciente.id }}
+          </option>
+          {% endfor %}
+        {% endfor %}
+        <option value="nenhum">Sem leito</option>
+      </select>
+      <p class="txt-meta">A lista mostra só os leitos livres dos quartos em uso.</p>
+    </div>
+    <div class="form-grupo">
+      <label class="form-label" for="motivo">Motivo</label>
+      <input class="form-input" type="text" id="motivo" name="motivo" maxlength="200"
+             placeholder="Ex.: pediu quarto mais perto do banheiro">
+    </div>
+    <div class="form-botoes" style="margin-top:1.5rem">
+      <button type="submit" class="botao botao-primario">Registrar a mudança</button>
+      <a href="{{ url_for('listar_quartos') }}" class="botao botao-secundario">Cancelar</a>
+    </div>
+  </form>
+</div>
+
+<div class="secao secao-estreita">
+  <h2 class="secao-titulo">Onde já esteve</h2>
+  {% if mudancas %}
+  <ul class="med-lista">
+    {% for m in mudancas %}
+    <li class="med-item">
+      <div>
+        <strong>{{ m.onde_antes }} → {{ m.onde_depois }}</strong>
+        <p class="txt-meta">{{ m.quando|data_br }} · {{ m.quem_nome or 'Equipe' }}{% if m.motivo %} · {{ m.motivo }}{% endif %}</p>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="txt-meta">Nenhuma mudança registrada ainda.</p>
+  {% endif %}
+</div>
+{% endblock %}

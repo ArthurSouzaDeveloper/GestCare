@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% block titulo %}Quartos e leitos{% endblock %}
+
+{% block conteudo %}
+<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;gap:1rem;flex-wrap:wrap">
+  <div>
+    <h1 class="titulo-pagina">Quartos e leitos</h1>
+    <p class="subtitulo" style="margin-bottom:0">
+      {{ total_ocupados }} leito{{ 's' if total_ocupados != 1 }} ocupado{{ 's' if total_ocupados != 1 }}
+      · {{ total_livres }} livre{{ 's' if total_livres != 1 }}
+    </p>
+  </div>
+</div>
+
+{% if pode('administrar_casa') %}
+<div class="secao">
+  <h2 class="secao-titulo">Criar um quarto</h2>
+  <form method="POST" action="{{ url_for('novo_quarto') }}"
+        style="display:flex;gap:.75rem;align-items:flex-end;flex-wrap:wrap">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="form-grupo" style="margin:0">
+      <label class="form-label" for="nome">Nome ou número</label>
+      <input class="form-input" type="text" id="nome" name="nome" maxlength="40" required>
+    </div>
+    <div class="form-grupo" style="margin:0;flex:1;min-width:14rem">
+      <label class="form-label" for="observacao">Observação</label>
+      <input class="form-input" type="text" id="observacao" name="observacao" maxlength="200">
+    </div>
+    <button type="submit" class="botao botao-primario">Criar quarto</button>
+  </form>
+  {% if sem_leito %}
+  <form method="POST" action="{{ url_for('importar_quartos') }}" style="margin-top:1rem">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="botao botao-secundario">Criar a partir do que já está nas fichas</button>
+    <p class="txt-meta">Usa o quarto escrito na ficha de cada residente para criar os quartos e
+      colocar cada um num leito. Não muda o texto da ficha nem mexe em quem já tem leito.</p>
+  </form>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if sem_leito %}
+<div class="secao">
+  <h2 class="secao-titulo">Ainda sem leito <span class="contador">{{ sem_leito|length }}</span></h2>
+  <ul class="med-lista">
+    {% for p in sem_leito %}
+    <li class="med-item">
+      <div>
+        <strong>{{ p.nome }}</strong>
+        <p class="txt-meta">{{ 'Ficha diz: quarto ' ~ p.quarto if p.quarto else 'Sem quarto na ficha' }}</p>
+      </div>
+      {% if pode('cadastrar_residente') %}
+      <div class="med-acoes">
+        <a class="botao botao-secundario botao-pequeno"
+           href="{{ url_for('mudar_leito', paciente_id=p.id) }}">Colocar num leito</a>
+      </div>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+{% for item in quartos %}
+{% set q = item.q %}
+<div class="secao">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap">
+    <h2 class="secao-titulo" style="margin:0">Quarto {{ q.nome }}
+      {% if q.desativado_em %}<span class="selo">Fora de uso</span>
+      {% else %}<span class="txt-meta">· {{ item.ocupados }} ocupado{{ 's' if item.ocupados != 1 }},
+        {{ item.livres }} livre{{ 's' if item.livres != 1 }}</span>{% endif %}
+    </h2>
+  </div>
+  {% if q.observacao %}<p class="txt-meta">{{ q.observacao }}</p>{% endif %}
+  {% if q.desativado_em %}<p class="txt-meta">Fora de uso desde {{ q.desativado_em|data_br }}. Motivo: {{ q.desativado_motivo }}</p>{% endif %}
+
+  {% if item.leitos %}
+  <ul class="med-lista">
+    {% for l in item.leitos %}
+    <li class="med-item">
+      <div>
+        <strong>Leito {{ l.nome }}</strong>
+        {% if l.desativado_em %}<span class="selo">Fora de uso</span>{% endif %}
+        <p class="txt-meta">
+          {% if l.paciente_nome %}<a href="{{ url_for('detalhe_paciente', paciente_id=l.paciente_id) }}">{{ l.paciente_nome }}</a>
+          {% elif l.desativado_em %}{{ l.desativado_motivo }}
+          {% else %}Livre{% endif %}
+        </p>
+      </div>
+      <div class="med-acoes">
+        {% if l.paciente_nome and pode('cadastrar_residente') %}
+        <a class="botao botao-secundario botao-pequeno"
+           href="{{ url_for('mudar_leito', paciente_id=l.paciente_id) }}">Mudar de leito</a>
+        {% elif not l.paciente_nome and not l.desativado_em and pode('administrar_casa') %}
+        <form method="POST" action="{{ url_for('desativar_leito', leito_id=l.id) }}"
+              style="display:flex;gap:.35rem">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input class="form-input" type="text" name="motivo" maxlength="200" required
+                 placeholder="Motivo" style="width:10rem">
+          <button type="submit" class="botao botao-secundario botao-pequeno">Tirar de uso</button>
+        </form>
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="txt-meta">Este quarto ainda não tem leitos.</p>
+  {% endif %}
+
+  {% if pode('administrar_casa') and not q.desativado_em %}
+  <div style="display:flex;gap:.75rem;flex-wrap:wrap;margin-top:.75rem">
+    <form method="POST" action="{{ url_for('novo_leito', quarto_id=q.id) }}" style="display:flex;gap:.35rem">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input class="form-input" type="text" name="nome" maxlength="20" placeholder="Nome do leito"
+             style="width:9rem">
+      <button type="submit" class="botao botao-secundario botao-pequeno">Acrescentar leito</button>
+    </form>
+    {% if not item.ocupados %}
+    <form method="POST" action="{{ url_for('desativar_quarto', quarto_id=q.id) }}" style="display:flex;gap:.35rem">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input class="form-input" type="text" name="motivo" maxlength="200" required
+             placeholder="Motivo" style="width:10rem">
+      <button type="submit" class="botao botao-secundario botao-pequeno">Tirar o quarto de uso</button>
+    </form>
+    {% endif %}
+  </div>
+  {% elif pode('administrar_casa') and q.desativado_em %}
+  <form method="POST" action="{{ url_for('reativar_quarto', quarto_id=q.id) }}" style="margin-top:.75rem">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="botao botao-secundario botao-pequeno">Voltar a usar</button>
+  </form>
+  {% endif %}
+</div>
+{% else %}
+<div class="secao">
+  <p class="txt-meta">Nenhum quarto cadastrado ainda. O quarto escrito na ficha de cada
+    residente continua valendo até você organizar os quartos aqui.</p>
+</div>
+{% endfor %}
+{% endblock %}

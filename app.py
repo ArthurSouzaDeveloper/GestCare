@@ -874,6 +874,60 @@ def init_db():
         cursor.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_plantao_leitura_unica '
                        'ON plantao_leituras (plantao_id, usuario_id)')
 
+        # ── Quartos e leitos ──────────────────────────────────────────────
+        # Até aqui o quarto era um texto solto na ficha de cada residente. A
+        # casa passa a ter quartos e leitos de verdade, e a ocupação é SEMPRE
+        # calculada de quem está em cada leito — nunca um número guardado que
+        # pode envelhecer. O texto antigo continua na ficha e continua
+        # valendo: quem não for colocado num leito não perde nada.
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS quartos (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                casa_id INTEGER NOT NULL,
+                nome TEXT NOT NULL,
+                observacao TEXT,
+                desativado_em TEXT,
+                desativado_motivo TEXT,
+                criado_em TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+            )
+        ''')
+        cursor.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_quarto_nome '
+                       'ON quartos (casa_id, nome)')
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS leitos (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                quarto_id INTEGER NOT NULL,
+                nome TEXT NOT NULL,
+                desativado_em TEXT,
+                desativado_motivo TEXT,
+                criado_em TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+                FOREIGN KEY (quarto_id) REFERENCES quartos(id)
+            )
+        ''')
+        cursor.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_leito_nome '
+                       'ON leitos (quarto_id, nome)')
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS mudancas_leito (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                casa_id INTEGER NOT NULL,
+                paciente_id INTEGER NOT NULL,
+                leito_antes INTEGER,
+                leito_depois INTEGER,
+                onde_antes TEXT,
+                onde_depois TEXT,
+                motivo TEXT,
+                quem_id INTEGER,
+                quem_nome TEXT,
+                quando TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+                FOREIGN KEY (paciente_id) REFERENCES pacientes(id)
+            )
+        ''')
+        cursor.execute('CREATE INDEX IF NOT EXISTS idx_mudancas_paciente '
+                       'ON mudancas_leito (paciente_id, quando)')
+        if 'leito_id' not in colunas_pac:
+            cursor.execute('ALTER TABLE pacientes ADD COLUMN leito_id INTEGER')
+            colunas_pac.append('leito_id')
+
         # Correção de doses registradas pela Agenda antes desta versão: o horário
         # previsto foi gravado só como "08:00", sem data, e o painel Hoje e o portal
         # da família não as encontravam. A data vem do próprio momento do registro.
@@ -3414,6 +3468,337 @@ def cancelar_ocorrencia(ocorrencia_id):
             conn.commit()
     flash('Registro cancelado. Ele continua na lista, marcado.', 'sucesso')
     return redirect(voltar)
+
+
+# ============================================================================
+# QUARTOS E LEITOS
+# ============================================================================
+# A ocupação nunca é um número guardado: ela é contada dos residentes ativos
+# que estão em cada leito, toda vez que a página abre. Desativar um quarto ou
+# um leito exige motivo e não apaga nada; um leito ocupado não pode ser
+# desativado enquanto alguém estiver nele.
+
+
+def _mapa_quartos(conn, casa, incluir_desativados=False):
+    """Quartos da casa, cada um com seus leitos e quem está em cada leito."""
+    cond = '' if incluir_desativados else ' AND q.desativado_em IS NULL'
+    quartos = conn.execute(
+        f'SELECT * FROM quartos q WHERE q.casa_id = ?{cond} '
+        'ORDER BY CAST(q.nome AS INTEGER), q.nome COLLATE NOCASE', (casa,)).fetchall()
+    leitos = conn.execute("""
+        SELECT l.*, p.id AS paciente_id, p.nome AS paciente_nome
+        FROM leitos l
+        JOIN quartos q ON q.id = l.quarto_id AND q.casa_id = ?
+        LEFT JOIN pacientes p ON p.leito_id = l.id AND p.ativo = 1 AND p.casa_id = ?
+        ORDER BY CAST(l.nome AS INTEGER), l.nome COLLATE NOCASE""", (casa, casa)).fetchall()
+    por_quarto = {}
+    for l in leitos:
+        por_quarto.setdefault(l['quarto_id'], []).append(l)
+    saida = []
+    for q in quartos:
+        seus = por_quarto.get(q['id'], [])
+        ativos = [l for l in seus if not l['desativado_em']]
+        saida.append({'q': q, 'leitos': seus,
+                      'ocupados': sum(1 for l in ativos if l['paciente_id']),
+                      'livres': sum(1 for l in ativos if not l['paciente_id'])})
+    return saida
+
+
+def _sem_leito(conn, casa):
+    """Residentes ativos que ainda não foram colocados num leito."""
+    return conn.execute(
+        'SELECT id, nome, quarto FROM pacientes WHERE ativo = 1 AND casa_id = ? '
+        'AND leito_id IS NULL ORDER BY nome COLLATE NOCASE', (casa,)).fetchall()
+
+
+def _onde_esta(conn, paciente):
+    """Texto de onde o residente está: o leito, se tiver; senão o que estava
+    escrito na ficha, que continua valendo."""
+    if paciente['leito_id']:
+        r = conn.execute('SELECT q.nome AS quarto, l.nome AS leito FROM leitos l '
+                         'JOIN quartos q ON q.id = l.quarto_id WHERE l.id = ?',
+                         (paciente['leito_id'],)).fetchone()
+        if r:
+            return f"Quarto {r['quarto']} · leito {r['leito']}"
+    return f"Quarto {paciente['quarto']}" if paciente['quarto'] else 'Sem quarto definido'
+
+
+@app.route('/quartos')
+@login_obrigatorio
+@apenas_equipe
+def listar_quartos():
+    casa = casa_id_atual()
+    with get_db() as conn:
+        quartos = _mapa_quartos(conn, casa, incluir_desativados=True)
+        sem_leito = _sem_leito(conn, casa)
+    vivos = [x for x in quartos if not x['q']['desativado_em']]
+    return render_template('quartos.html', quartos=quartos, sem_leito=sem_leito,
+                           total_ocupados=sum(x['ocupados'] for x in vivos),
+                           total_livres=sum(x['livres'] for x in vivos))
+
+
+@app.route('/quartos/novo', methods=['POST'])
+@login_obrigatorio
+@apenas_equipe
+@exige('administrar_casa')
+def novo_quarto():
+    nome = request.form.get('nome', '').strip()[:40]
+    observacao = request.form.get('observacao', '').strip()[:200]
+    if not nome:
+        flash('Dê um nome ou número ao quarto.', 'erro')
+        return redirect(url_for('listar_quartos'))
+    with get_db() as conn:
+        ja = conn.execute('SELECT id FROM quartos WHERE casa_id = ? AND nome = ?',
+                          (casa_id_atual(), nome)).fetchone()
+        if ja:
+            flash(f'Já existe um quarto {nome}.', 'erro')
+            return redirect(url_for('listar_quartos'))
+        cur = conn.execute('INSERT INTO quartos (casa_id, nome, observacao) VALUES (?,?,?)',
+                           (casa_id_atual(), nome, observacao or None))
+        registrar_historico(conn, 'criou', 'quarto', cur.lastrowid, None, detalhe=nome)
+        conn.commit()
+    flash(f'Quarto {nome} criado. Agora acrescente os leitos dele.', 'sucesso')
+    return redirect(url_for('listar_quartos'))
+
+
+@app.route('/quarto/<int:quarto_id>/leito/novo', methods=['POST'])
+@login_obrigatorio
+@apenas_equipe
+@exige('administrar_casa')
+def novo_leito(quarto_id):
+    nome = request.form.get('nome', '').strip()[:20]
+    with get_db() as conn:
+        q = conn.execute('SELECT * FROM quartos WHERE id = ? AND casa_id = ?',
+                         (quarto_id, casa_id_atual())).fetchone()
+        if not q:
+            flash('Quarto não encontrado.', 'erro')
+            return redirect(url_for('listar_quartos'))
+        if not nome:
+            # Sem nome, o leito recebe o próximo número livre do quarto.
+            usados = [l['nome'] for l in conn.execute(
+                'SELECT nome FROM leitos WHERE quarto_id = ?', (quarto_id,)).fetchall()]
+            n = 1
+            while str(n) in usados:
+                n += 1
+            nome = str(n)
+        ja = conn.execute('SELECT id FROM leitos WHERE quarto_id = ? AND nome = ?',
+                          (quarto_id, nome)).fetchone()
+        if ja:
+            flash(f'O quarto {q["nome"]} já tem um leito {nome}.', 'erro')
+            return redirect(url_for('listar_quartos'))
+        cur = conn.execute('INSERT INTO leitos (quarto_id, nome) VALUES (?,?)', (quarto_id, nome))
+        registrar_historico(conn, 'criou', 'leito', cur.lastrowid, None,
+                            detalhe=f'Quarto {q["nome"]} · leito {nome}')
+        conn.commit()
+    flash('Leito criado.', 'sucesso')
+    return redirect(url_for('listar_quartos'))
+
+
+@app.route('/quarto/<int:quarto_id>/desativar', methods=['POST'])
+@login_obrigatorio
+@apenas_equipe
+@exige('administrar_casa')
+def desativar_quarto(quarto_id):
+    """Tira o quarto de uso. Não apaga: ele some das contas de ocupação e
+    continua no banco, com o motivo. Só sai de uso se estiver vazio."""
+    motivo = request.form.get('motivo', '').strip()
+    with get_db() as conn:
+        q = conn.execute('SELECT * FROM quartos WHERE id = ? AND casa_id = ?',
+                         (quarto_id, casa_id_atual())).fetchone()
+        if not q:
+            flash('Quarto não encontrado.', 'erro')
+            return redirect(url_for('listar_quartos'))
+        if not motivo:
+            flash('Diga o motivo de tirar o quarto de uso.', 'erro')
+            return redirect(url_for('listar_quartos'))
+        ocupado = conn.execute(
+            'SELECT COUNT(*) FROM pacientes p JOIN leitos l ON l.id = p.leito_id '
+            'WHERE l.quarto_id = ? AND p.ativo = 1', (quarto_id,)).fetchone()[0]
+        if ocupado:
+            flash('Ainda há residente neste quarto. Mude a pessoa de leito primeiro.', 'erro')
+            return redirect(url_for('listar_quartos'))
+        if not q['desativado_em']:
+            registrar_historico(conn, 'tirou de uso', 'quarto', quarto_id, None,
+                                antes=q, detalhe=motivo)
+            conn.execute("UPDATE quartos SET desativado_em = datetime('now', 'localtime'), "
+                         'desativado_motivo = ? WHERE id = ? AND casa_id = ?',
+                         (motivo[:200], quarto_id, casa_id_atual()))
+            conn.commit()
+    flash('Quarto fora de uso. Ele continua registrado, marcado.', 'sucesso')
+    return redirect(url_for('listar_quartos'))
+
+
+@app.route('/quarto/<int:quarto_id>/voltar', methods=['POST'])
+@login_obrigatorio
+@apenas_equipe
+@exige('administrar_casa')
+def reativar_quarto(quarto_id):
+    with get_db() as conn:
+        q = conn.execute('SELECT * FROM quartos WHERE id = ? AND casa_id = ?',
+                         (quarto_id, casa_id_atual())).fetchone()
+        if q and q['desativado_em']:
+            conn.execute('UPDATE quartos SET desativado_em = NULL, desativado_motivo = NULL '
+                         'WHERE id = ? AND casa_id = ?', (quarto_id, casa_id_atual()))
+            registrar_historico(conn, 'voltou a usar', 'quarto', quarto_id, None, detalhe=q['nome'])
+            conn.commit()
+            flash('Quarto de volta ao uso.', 'sucesso')
+    return redirect(url_for('listar_quartos'))
+
+
+@app.route('/leito/<int:leito_id>/desativar', methods=['POST'])
+@login_obrigatorio
+@apenas_equipe
+@exige('administrar_casa')
+def desativar_leito(leito_id):
+    motivo = request.form.get('motivo', '').strip()
+    with get_db() as conn:
+        l = conn.execute('SELECT l.*, q.casa_id, q.nome AS quarto_nome FROM leitos l '
+                         'JOIN quartos q ON q.id = l.quarto_id WHERE l.id = ? AND q.casa_id = ?',
+                         (leito_id, casa_id_atual())).fetchone()
+        if not l:
+            flash('Leito não encontrado.', 'erro')
+            return redirect(url_for('listar_quartos'))
+        if not motivo:
+            flash('Diga o motivo de tirar o leito de uso.', 'erro')
+            return redirect(url_for('listar_quartos'))
+        ocupado = conn.execute('SELECT COUNT(*) FROM pacientes WHERE leito_id = ? AND ativo = 1',
+                               (leito_id,)).fetchone()[0]
+        if ocupado:
+            flash('Há um residente neste leito. Mude a pessoa de leito primeiro.', 'erro')
+            return redirect(url_for('listar_quartos'))
+        if not l['desativado_em']:
+            registrar_historico(conn, 'tirou de uso', 'leito', leito_id, None,
+                                antes=l, detalhe=motivo)
+            conn.execute("UPDATE leitos SET desativado_em = datetime('now', 'localtime'), "
+                         'desativado_motivo = ? WHERE id = ?', (motivo[:200], leito_id))
+            conn.commit()
+    flash('Leito fora de uso. Ele continua registrado, marcado.', 'sucesso')
+    return redirect(url_for('listar_quartos'))
+
+
+@app.route('/quartos/importar', methods=['POST'])
+@login_obrigatorio
+@apenas_equipe
+@exige('administrar_casa')
+def importar_quartos():
+    """Cria os quartos e leitos a partir do que já está escrito na ficha de
+    cada residente, e coloca cada um no seu leito. Não muda o texto da ficha
+    nem mexe em quem já estiver num leito. Rodar duas vezes não duplica."""
+    casa = casa_id_atual()
+    criados_q = criados_l = colocados = 0
+    with get_db() as conn:
+        pessoas = conn.execute(
+            "SELECT id, nome, quarto FROM pacientes WHERE ativo = 1 AND casa_id = ? "
+            "AND leito_id IS NULL AND TRIM(COALESCE(quarto, '')) != '' "
+            'ORDER BY nome COLLATE NOCASE', (casa,)).fetchall()
+        for p in pessoas:
+            nome_q = p['quarto'].strip()[:40]
+            q = conn.execute('SELECT * FROM quartos WHERE casa_id = ? AND nome = ?',
+                             (casa, nome_q)).fetchone()
+            if not q:
+                cur = conn.execute('INSERT INTO quartos (casa_id, nome) VALUES (?,?)',
+                                   (casa, nome_q))
+                quarto_id = cur.lastrowid
+                criados_q += 1
+            elif q['desativado_em']:
+                continue
+            else:
+                quarto_id = q['id']
+            livre = conn.execute(
+                'SELECT l.id FROM leitos l LEFT JOIN pacientes p ON p.leito_id = l.id AND p.ativo = 1 '
+                'WHERE l.quarto_id = ? AND l.desativado_em IS NULL AND p.id IS NULL '
+                'ORDER BY CAST(l.nome AS INTEGER), l.nome LIMIT 1', (quarto_id,)).fetchone()
+            if livre:
+                leito_id = livre['id']
+            else:
+                usados = [r['nome'] for r in conn.execute(
+                    'SELECT nome FROM leitos WHERE quarto_id = ?', (quarto_id,)).fetchall()]
+                n = 1
+                while str(n) in usados:
+                    n += 1
+                leito_id = conn.execute('INSERT INTO leitos (quarto_id, nome) VALUES (?,?)',
+                                        (quarto_id, str(n))).lastrowid
+                criados_l += 1
+            conn.execute('UPDATE pacientes SET leito_id = ? WHERE id = ? AND casa_id = ?',
+                         (leito_id, p['id'], casa))
+            conn.execute('INSERT INTO mudancas_leito (casa_id, paciente_id, leito_antes, '
+                         'leito_depois, onde_antes, onde_depois, motivo, quem_id, quem_nome) '
+                         'VALUES (?,?,?,?,?,?,?,?,?)',
+                         (casa, p['id'], None, leito_id, f'Quarto {nome_q} (texto da ficha)',
+                          f'Quarto {nome_q}', 'Organização inicial dos quartos',
+                          session.get('usuario_id'), session.get('usuario_nome')))
+            colocados += 1
+        conn.commit()
+    if colocados:
+        flash(f'{criados_q} quarto(s) e {criados_l} leito(s) criados; '
+              f'{colocados} residente(s) colocados no leito.', 'sucesso')
+    else:
+        flash('Não havia ninguém com quarto escrito na ficha e sem leito.', 'erro')
+    return redirect(url_for('listar_quartos'))
+
+
+@app.route('/paciente/<int:paciente_id>/leito', methods=['GET', 'POST'])
+@login_obrigatorio
+@apenas_equipe
+@exige('cadastrar_residente')
+def mudar_leito(paciente_id):
+    """Coloca ou muda o residente de leito, guardando de onde para onde e por
+    quê. O texto do quarto na ficha acompanha a mudança, para o resto do
+    sistema continuar mostrando o lugar certo."""
+    casa = casa_id_atual()
+    with get_db() as conn:
+        paciente = buscar_paciente_da_casa(conn, paciente_id)
+        if not paciente:
+            flash('Residente não encontrado.', 'erro')
+            return redirect(url_for('listar_quartos'))
+        if request.method == 'POST':
+            destino = request.form.get('leito_id', '')
+            motivo = request.form.get('motivo', '').strip()[:200]
+            voltar = url_for('listar_quartos')
+            antes = _onde_esta(conn, paciente)
+            if destino == 'nenhum':
+                conn.execute('UPDATE pacientes SET leito_id = NULL WHERE id = ? AND casa_id = ?',
+                             (paciente_id, casa))
+                depois = 'Sem leito'
+                novo_texto = paciente['quarto']
+            else:
+                l = conn.execute(
+                    'SELECT l.id, l.nome, q.nome AS quarto FROM leitos l '
+                    'JOIN quartos q ON q.id = l.quarto_id '
+                    'WHERE l.id = ? AND q.casa_id = ? AND l.desativado_em IS NULL '
+                    'AND q.desativado_em IS NULL', (destino, casa)).fetchone()
+                if not l:
+                    flash('Escolha um leito em uso desta casa.', 'erro')
+                    return redirect(url_for('mudar_leito', paciente_id=paciente_id))
+                ocupante = conn.execute(
+                    'SELECT nome FROM pacientes WHERE leito_id = ? AND ativo = 1 AND id != ?',
+                    (l['id'], paciente_id)).fetchone()
+                if ocupante:
+                    flash(f'O leito já é de {ocupante["nome"]}. Escolha um livre.', 'erro')
+                    return redirect(url_for('mudar_leito', paciente_id=paciente_id))
+                conn.execute('UPDATE pacientes SET leito_id = ?, quarto = ? WHERE id = ? AND casa_id = ?',
+                             (l['id'], l['quarto'], paciente_id, casa))
+                depois = f'Quarto {l["quarto"]} · leito {l["nome"]}'
+                novo_texto = l['quarto']
+            conn.execute('INSERT INTO mudancas_leito (casa_id, paciente_id, leito_antes, '
+                         'leito_depois, onde_antes, onde_depois, motivo, quem_id, quem_nome) '
+                         'VALUES (?,?,?,?,?,?,?,?,?)',
+                         (casa, paciente_id, paciente['leito_id'],
+                          None if destino == 'nenhum' else int(destino), antes, depois,
+                          motivo or None, session.get('usuario_id'), session.get('usuario_nome')))
+            registrar_historico(conn, 'mudou de lugar', 'paciente', paciente_id, paciente_id,
+                                antes={'quarto': paciente['quarto']},
+                                detalhe=f'{antes} → {depois}')
+            conn.commit()
+            flash(f'{paciente["nome"]}: {depois}.', 'sucesso')
+            return redirect(voltar)
+        quartos = _mapa_quartos(conn, casa)
+        mudancas = conn.execute(
+            'SELECT * FROM mudancas_leito WHERE paciente_id = ? AND casa_id = ? '
+            'ORDER BY datetime(quando) DESC LIMIT 20', (paciente_id, casa)).fetchall()
+        onde = _onde_esta(conn, paciente)
+    return render_template('leito_form.html', paciente=paciente, quartos=quartos,
+                           onde=onde, mudancas=mudancas)
 
 
 # ============================================================================
