@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block titulo %}Acessos da casa{% endblock %}
+
+{% block conteudo %}
+<div class="fileira-entre esp-y-6">
+  <div>
+    <h1 class="titulo-pagina">Acessos de {{ casa.nome }}</h1>
+  </div>
+  <a href="{{ url_for('listar_casas') }}" class="botao botao-secundario">← Voltar</a>
+</div>
+
+{% if provisoria %}
+<div class="secao esp-y-6" style="padding:1rem;border-left:4px solid var(--cor-primaria)">
+  <div style="font-weight:700;margin-bottom:.35rem">Senha provisória de {{ provisoria.nome }} · vale 24 horas</div>
+  <div style="display:flex;align-items:center;gap:.5rem;flex-wrap:wrap">
+    <code style="font-size:1.05rem;font-weight:700;background:var(--cor-fundo);border:1px solid var(--cor-borda);border-radius:6px;padding:4px 10px;color:var(--cor-primaria)">{{ provisoria.senha }}</code>
+    <button type="button" class="botao botao-secundario botao-pequeno"
+            onclick="copiarTexto(this, '{{ provisoria.senha }}')">Copiar senha</button>
+    {% set endereco = request.host_url.rstrip('/') ~ '/entrar/' ~ (casa.slug or '') %}
+    {% set mensagem = 'Login: ' ~ provisoria.email ~ '
+Senha provisória: ' ~ provisoria.senha ~ '
+Entre em ' ~ endereco ~ ' nas próximas 24 horas e troque a senha em Meu perfil.' %}
+    <button type="button" class="botao botao-secundario botao-pequeno"
+            data-mensagem="{{ mensagem }}"
+            onclick="copiarTexto(this, this.dataset.mensagem)">Copiar mensagem pronta</button>
+  </div>
+</div>
+{% endif %}
+
+{% if casa.slug %}
+<div class="secao esp-y-6" style="padding:1rem">
+  <div class="txt-meta" style="margin-bottom:.35rem">Endereço de entrada desta casa</div>
+  <div style="display:flex;align-items:center;gap:.5rem;flex-wrap:wrap">
+    <code style="font-size:.82rem;background:var(--cor-fundo);border:1px solid var(--cor-borda);border-radius:6px;padding:2px 8px;color:var(--cor-primaria)">{{ request.host_url.rstrip('/') }}/entrar/{{ casa.slug }}</code>
+    <button type="button" class="botao botao-secundario botao-pequeno"
+            onclick="copiarTexto(this, '{{ request.host_url.rstrip('/') }}/entrar/{{ casa.slug }}')">Copiar</button>
+  </div>
+</div>
+{% endif %}
+
+{% if admins %}
+<div style="display:flex;flex-direction:column;gap:.75rem">
+  {% for a in admins %}
+  <div class="secao" style="padding:1rem;display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap">
+    <div>
+      <div style="font-weight:700;font-size:1.05rem">
+        {{ a.nome }}
+        {% if not a.ativo %}
+          <span style="background:#fff5f5;color:var(--cor-erro);border:1px solid var(--cor-erro);
+                       padding:1px 8px;border-radius:20px;font-size:.72rem;font-weight:700;margin-left:6px">DESATIVADO</span>
+        {% endif %}
+      </div>
+      <div class="txt-meta">Administração da casa</div>
+      <div style="margin-top:.4rem;display:flex;align-items:center;gap:.4rem;flex-wrap:wrap">
+        <code style="font-size:.82rem;background:var(--cor-fundo);border:1px solid var(--cor-borda);border-radius:6px;padding:2px 8px;color:var(--cor-primaria)">{{ a.email }}</code>
+        <button type="button" class="botao botao-secundario botao-pequeno"
+                onclick="copiarTexto(this, '{{ a.email }}')">Copiar login</button>
+      </div>
+    </div>
+    <form method="POST" action="{{ url_for('senha_provisoria_admin_casa', casa_id=casa.id, usuario_id=a.id) }}"
+          onsubmit="return confirm('Criar uma senha provisória para {{ a.nome }}? A senha atual deixa de funcionar.');">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="botao botao-secundario botao-pequeno">Criar senha provisória</button>
+    </form>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="vazio">
+  <h2 class="vazio-titulo">Esta casa não tem administrador</h2>
+  <p class="vazio-texto">Nenhuma conta de administração ativa foi encontrada aqui.</p>
+</div>
+{% endif %}
+
+<div class="secao esp-y-6" style="padding:1rem">
+  <div style="font-weight:700;margin-bottom:.5rem">Quem consultou (últimos 10)</div>
+  {% if auditoria %}
+  <div style="display:flex;flex-direction:column;gap:.3rem">
+    {% for r in auditoria %}
+    <div class="txt-meta">
+      {{ r.em }} · {{ r.suporte_nome or 'Suporte' }} ·
+      {{ 'viu o login' if r.acao == 'ver_login' else 'criou senha provisória' }}
+      {% if r.alvo_email %} para {{ r.alvo_email }}{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="txt-meta">Nenhum acesso registrado ainda.</div>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function copiarTexto(btn, texto) {
+  var el = document.createElement('textarea');
+  el.value = texto;
+  el.style.position = 'fixed';
+  el.style.opacity = '0';
+  document.body.appendChild(el);
+  el.focus();
+  el.select();
+  try { document.execCommand('copy'); } catch (e) {}
+  document.body.removeChild(el);
+  var original = btn.textContent;
+  btn.textContent = 'Copiado!';
+  setTimeout(function () { btn.textContent = original; }, 2000);
+}
+</script>
+{% endblock %}

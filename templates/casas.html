@@ -4,10 +4,20 @@
 {% block conteudo %}
 <div class="fileira-entre esp-y-6">
   <div>
-    <h1 class="titulo-pagina">Casas Cadastradas</h1>
-    <p class="subtitulo">Gerencie as instituições que usam o GestCare</p>
+    <h1 class="titulo-pagina">{{ 'Casas excluídas' if ver_excluidas else 'Casas Cadastradas' }}</h1>
   </div>
-  <a href="{{ url_for('nova_casa') }}" class="botao botao-primario">+ Nova Casa</a>
+  <div style="display:flex;gap:.5rem;flex-wrap:wrap">
+    {% if ver_excluidas %}
+      <a href="{{ url_for('listar_casas') }}" class="botao botao-secundario">← Casas ativas</a>
+    {% else %}
+      {% if total_excluidas %}
+      <a href="{{ url_for('listar_casas', ver='excluidas') }}" class="botao botao-secundario">
+        Excluídas ({{ total_excluidas }})
+      </a>
+      {% endif %}
+      <a href="{{ url_for('nova_casa') }}" class="botao botao-primario">+ Nova Casa</a>
+    {% endif %}
+  </div>
 </div>
 
 {% if casas %}
@@ -17,7 +27,10 @@
       <div>
         <div style="font-weight:700;font-size:1.05rem">
           {{ c.nome }}
-          {% if not c.ativo %}
+          {% if c.excluida_em %}
+            <span style="background:#fff5f5;color:var(--cor-erro);border:1px solid var(--cor-erro);
+                         padding:1px 8px;border-radius:20px;font-size:.72rem;font-weight:700;margin-left:6px">EXCLUÍDA EM {{ c.excluida_em[:10] }}</span>
+          {% elif not c.ativo %}
             <span style="background:#fff5f5;color:var(--cor-erro);border:1px solid var(--cor-erro);
                          padding:1px 8px;border-radius:20px;font-size:.72rem;font-weight:700;margin-left:6px">DESATIVADA</span>
           {% endif %}
@@ -35,14 +48,35 @@
         </div>
         {% endif %}
       </div>
-      <div style="display:flex;gap:.5rem">
+      <div style="display:flex;gap:.5rem;flex-wrap:wrap">
+      {% if ver_excluidas %}
+        <form method="POST" action="{{ url_for('restaurar_casa', casa_id=c.id) }}"
+              onsubmit="return confirm('Restaurar a casa {{ c.nome }}? O acesso volta como era antes.');">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="botao botao-secundario botao-pequeno">Restaurar</button>
+        </form>
+        <form method="POST" action="{{ url_for('apagar_casa_definitivo', casa_id=c.id) }}"
+              onsubmit="return pedirNome(this, '{{ c.nome }}');">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="confirmacao" value="">
+          <button type="submit" class="botao botao-perigo botao-pequeno">Apagar de vez</button>
+        </form>
+      {% else %}
+        <a href="{{ url_for('acessos_casa', casa_id=c.id) }}" class="botao botao-secundario botao-pequeno">Acessos</a>
         <a href="{{ url_for('editar_casa', casa_id=c.id) }}" class="botao botao-secundario botao-pequeno">Editar</a>
         <form method="POST" action="{{ url_for('toggle_casa', casa_id=c.id) }}"
               onsubmit="return confirm('{{ 'Reativar' if not c.ativo else 'Desativar' }} o acesso desta casa?');">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button type="submit" class="botao botao-secundario botao-pequeno">
             {{ 'Reativar' if not c.ativo else 'Desativar' }}
           </button>
         </form>
+        <form method="POST" action="{{ url_for('excluir_casa', casa_id=c.id) }}"
+              onsubmit="return confirm('Excluir a casa {{ c.nome }}? Ela sai da lista e ninguém dela entra mais. Nada é apagado: dá para restaurar.');">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="botao botao-secundario botao-pequeno">Excluir</button>
+        </form>
+      {% endif %}
       </div>
     </div>
     {% endfor %}
@@ -50,9 +84,11 @@
 {% else %}
   <div class="vazio">
     <span class="vazio-icone"><svg class="ti" aria-hidden="true"><use href="#ti-building-community"/></svg></span>
-    <h2 class="vazio-titulo">Nenhuma casa cadastrada</h2>
+    <h2 class="vazio-titulo">{{ 'Nenhuma casa excluída' if ver_excluidas else 'Nenhuma casa cadastrada' }}</h2>
+    {% if not ver_excluidas %}
     <p class="vazio-texto">Cadastre a primeira instituição para começar.</p>
     <a href="{{ url_for('nova_casa') }}" class="botao botao-primario">+ Cadastrar Casa</a>
+    {% endif %}
   </div>
 {% endif %}
 {% endblock %}
@@ -82,6 +118,12 @@
 </style>
 <div id="toast-copiado"><svg class="ti" aria-hidden="true"><use href="#ti-check"/></svg> Link copiado!</div>
 <script>
+function pedirNome(form, nome) {
+  var digitado = prompt('Isto apaga a casa "' + nome + '" e TUDO que é dela: moradores, fichas, registros, contas e fotos. Não tem volta.\n\nPara confirmar, digite o nome da casa:');
+  if (digitado === null) return false;
+  form.querySelector('input[name=confirmacao]').value = digitado;
+  return true;
+}
 function copiarLink(id, url) {
   var btn = event.target.closest('button');
   var original = btn.innerHTML;
