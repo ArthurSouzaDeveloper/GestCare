@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block titulo %}Nova ocorrência{% endblock %}
+
+{% block conteudo %}
+<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1.5rem">
+  <div>
+    <h1 class="titulo-pagina">Nova ocorrência</h1>
+    <p class="subtitulo">{{ paciente.nome }}</p>
+  </div>
+  <a href="{{ url_for('detalhe_paciente', paciente_id=paciente.id) }}" class="botao botao-secundario">← Voltar</a>
+</div>
+
+<div class="secao secao-estreita">
+  <form method="POST">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+    <div class="form-grupo">
+      <label class="form-label" for="tipo">O que aconteceu <span class="form-obrigatorio">*</span></label>
+      <select class="form-select" id="tipo" name="tipo" required>
+        <option value="">Escolha</option>
+        {% for chave, texto in TIPOS_OCORRENCIA.items() %}
+        <option value="{{ chave }}" {{ 'selected' if v.tipo == chave }}>{{ texto }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="form-grupo">
+      <label class="form-label" for="ocorrido_em">Quando <span class="form-obrigatorio">*</span></label>
+      <input class="form-input" type="datetime-local" id="ocorrido_em" name="ocorrido_em" required
+             value="{{ v.ocorrido_em or '' }}">
+    </div>
+
+    <div class="form-grupo">
+      <label class="form-label" for="local">Onde</label>
+      <input class="form-input" type="text" id="local" name="local" maxlength="80"
+             value="{{ v.local or '' }}" placeholder="Ex.: banheiro do quarto 12">
+    </div>
+
+    <div class="form-grupo">
+      <label class="form-label" for="gravidade">Gravidade <span class="form-obrigatorio">*</span></label>
+      <select class="form-select" id="gravidade" name="gravidade" required>
+        {% for chave, texto in GRAVIDADES.items() %}
+        <option value="{{ chave }}" {{ 'selected' if v.gravidade == chave }}>{{ texto }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="form-grupo">
+      <label class="form-opcao-rotulo">
+        <input type="checkbox" name="houve_lesao" value="1" {{ 'checked' if v.houve_lesao }}>
+        Houve lesão
+      </label>
+      <p class="txt-meta">Queda com lesão exige notificação à vigilância sanitária. O sistema marca
+        isso para a casa não esquecer; quem notifica é a casa.</p>
+    </div>
+
+    <div class="form-grupo">
+      <label class="form-label" for="descricao">O que aconteceu, em poucas palavras <span class="form-obrigatorio">*</span></label>
+      <textarea class="form-input" id="descricao" name="descricao" rows="4" required
+                maxlength="1000">{{ v.descricao or '' }}</textarea>
+    </div>
+
+    <div class="form-grupo">
+      <label class="form-label" for="providencias">O que foi feito</label>
+      <textarea class="form-input" id="providencias" name="providencias" rows="3"
+                maxlength="1000">{{ v.providencias or '' }}</textarea>
+    </div>
+
+    <div class="form-grupo">
+      <label class="form-opcao-rotulo">
+        <input type="checkbox" name="familia_avisada" value="1" {{ 'checked' if v.familia_avisada }}>
+        A família já foi avisada
+      </label>
+    </div>
+
+    <div class="form-botoes" style="margin-top:1.5rem">
+      <button type="submit" class="botao botao-primario">Registrar ocorrência</button>
+      <a href="{{ url_for('detalhe_paciente', paciente_id=paciente.id) }}" class="botao botao-secundario">Cancelar</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

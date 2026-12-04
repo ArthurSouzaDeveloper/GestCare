@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block titulo %}{{ TIPOS_OCORRENCIA.get(o.tipo, 'Ocorrência') }}{% endblock %}
+
+{% block conteudo %}
+<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1.5rem;gap:1rem;flex-wrap:wrap">
+  <div>
+    <h1 class="titulo-pagina">
+      {{ TIPOS_OCORRENCIA.get(o.tipo, o.tipo) }}
+      {% if o.gravidade == 'grave' %}<span class="selo selo-atencao">Grave</span>
+      {% elif o.gravidade == 'moderada' %}<span class="selo selo-info">Moderada</span>{% endif %}
+      {% if o.cancelada_em %}<span class="selo">Cancelada</span>{% endif %}
+    </h1>
+    <p class="subtitulo">
+      <a href="{{ url_for('detalhe_paciente', paciente_id=o.paciente_id) }}">{{ o.paciente_nome }}</a>
+      · {{ o.ocorrido_em|data_br }} às {{ o.ocorrido_em[11:16] }}{% if o.local %} · {{ o.local }}{% endif %}
+    </p>
+  </div>
+  <a href="{{ url_for('listar_ocorrencias') }}" class="botao botao-secundario">← Ocorrências</a>
+</div>
+
+{% if o.vigilancia_devida and not o.vigilancia_comunicada_em and not o.cancelada_em %}
+<div class="secao" style="margin-bottom:1rem">
+  <h2 class="secao-titulo">Notificação à vigilância sanitária</h2>
+  <p class="txt-meta">
+    Queda com lesão. A casa precisa notificar a vigilância sanitária; o sistema não notifica por você.
+    Registre aqui quando tiver notificado.
+  </p>
+  {% if session.get('usuario_perfil') == 'admin' %}
+  <form method="POST" action="{{ url_for('marcar_vigilancia', ocorrencia_id=o.id) }}"
+        style="display:flex;gap:.75rem;align-items:flex-end;flex-wrap:wrap;margin-top:.5rem">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="form-grupo" style="margin:0">
+      <label class="form-label" for="quando">Notificada em</label>
+      <input class="form-input" type="date" id="quando" name="quando" value="{{ hoje_iso }}" required>
+    </div>
+    <div class="form-grupo" style="margin:0">
+      <label class="form-label" for="protocolo">Protocolo</label>
+      <input class="form-input" type="text" id="protocolo" name="protocolo" maxlength="100">
+    </div>
+    <button type="submit" class="botao botao-primario">Registrar notificação</button>
+  </form>
+  {% else %}
+  <p class="txt-meta">Quem registra a notificação é a administração da casa.</p>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="secao" style="margin-bottom:1rem">
+  <h2 class="secao-titulo">O que aconteceu</h2>
+  <p>{{ o.descricao }}</p>
+  {% if o.providencias %}
+  <h2 class="secao-titulo" style="margin-top:1rem">O que foi feito</h2>
+  <p>{{ o.providencias }}</p>
+  {% endif %}
+  <dl class="ficha-dados" style="margin-top:1rem">
+    <div><dt>Houve lesão</dt><dd>{{ 'Sim' if o.houve_lesao else 'Não' }}</dd></div>
+    <div><dt>Família avisada</dt>
+      <dd>{% if o.familia_avisada_em %}{{ o.familia_avisada_em|data_br }}{% else %}Ainda não{% endif %}</dd></div>
+    {% if o.vigilancia_comunicada_em %}
+    <div><dt>Vigilância notificada</dt>
+      <dd>{{ o.vigilancia_comunicada_em|data_br }}{% if o.vigilancia_protocolo %} · {{ o.vigilancia_protocolo }}{% endif %}</dd></div>
+    {% endif %}
+    {% if o.registrado_por_nome %}
+    <div><dt>Registrado por</dt><dd>{{ o.registrado_por_nome }}</dd></div>{% endif %}
+  </dl>
+  {% if o.cancelada_em %}
+  <p class="txt-meta">Registro cancelado em {{ o.cancelada_em|data_br }} · {{ o.cancelada_motivo }}</p>
+  {% endif %}
+</div>
+
+{% if not o.cancelada_em %}
+<div class="secao">
+  <div class="med-acoes">
+    {% if not o.familia_avisada_em and pode('registrar_ocorrencia') %}
+    <form method="POST" action="{{ url_for('marcar_familia_avisada', ocorrencia_id=o.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="botao botao-secundario botao-pequeno">Marcar que a família foi avisada</button>
+    </form>
+    {% endif %}
+    {% if session.get('usuario_perfil') == 'admin' %}
+    <details class="dose-outro">
+      <summary class="botao botao-fantasma botao-pequeno">Cancelar registro</summary>
+      <form method="POST" action="{{ url_for('cancelar_ocorrencia', ocorrencia_id=o.id) }}"
+            class="dose-outro-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-grupo">
+          <label class="form-label" for="mot-oc">Motivo <span class="form-obrigatorio">*</span></label>
+          <input class="form-input" type="text" id="mot-oc" name="motivo" maxlength="200" required
+                 placeholder="Ex.: registrado no residente errado">
+        </div>
+        <p class="txt-meta">O registro não é apagado: fica marcado como cancelado, com o motivo.</p>
+        <button type="submit" class="botao botao-secundario botao-pequeno">Cancelar registro</button>
+      </form>
+    </details>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+{% endblock %}

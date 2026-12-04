@@ -4,8 +4,8 @@
 
 {% block conteudo %}
 {% set pct = ((doses_registradas / doses_previstas) * 100) | round | int if doses_previstas else 0 %}
-{% set total_cuidado = total_atrasadas + antibioticos|length %}
-{% set total_admin = exames_pendentes + identidades_pendentes + atrasos_financeiro|length %}
+{% set total_cuidado = total_atrasadas + antibioticos|length + ocorrencias_recentes|length %}
+{% set total_admin = exames_pendentes + identidades_pendentes + atrasos_financeiro|length + vigilancia_pendente %}
 
 <div class="pagina-cabecalho">
   <div class="pagina-cabecalho-texto">
@@ -50,6 +50,11 @@
     <span class="indicador-valor num">{{ total_antibioticos }}</span>
     <span class="indicador-nota">até 2 dias</span>
   </a>
+  <a class="indicador {{ 'indicador-atencao' if ocorrencias_recentes }}" href="{{ url_for('listar_ocorrencias') }}">
+    <span class="indicador-rotulo">Ocorrências</span>
+    <span class="indicador-valor num">{{ ocorrencias_recentes|length }}</span>
+    <span class="indicador-nota">últimas 24 horas</span>
+  </a>
   {% endif %}
   {% if painel_perfil == 'administracao' %}
   <a class="indicador" href="{{ url_for('visao_exames') }}">
@@ -93,6 +98,28 @@
 
       {% if not total_cuidado %}
         <p class="vazio-linha painel-corpo"><svg class="ti" aria-hidden="true"><use href="#ti-circle-check"/></svg> Nada pendente agora. Doses e antibióticos estão em dia.</p>
+      {% endif %}
+
+      {% if ocorrencias_recentes %}
+      <div class="pend-grupo pend-grupo-alta">
+        <h3 class="pend-grupo-titulo">Ocorrências das últimas 24 horas</h3>
+        <ul class="pend-lista">
+          {% for o in ocorrencias_recentes %}
+          <li class="pend-item">
+            <span class="pend-hora-icone"><svg class="ti" aria-hidden="true"><use href="#ti-alert-triangle"/></svg></span>
+            <span class="pend-corpo">
+              <span class="pend-titulo"><a href="{{ url_for('detalhe_ocorrencia', ocorrencia_id=o.id) }}">{{ TIPOS_OCORRENCIA.get(o.tipo, o.tipo) }}</a></span>
+              <span class="pend-sub">{{ o.paciente }}{% if o.quarto %} · Quarto {{ o.quarto }}{% endif %} · {{ o.ocorrido_em|data_br }} às {{ o.ocorrido_em[11:16] }}</span>
+            </span>
+            <span class="pend-lado">
+              {% if o.gravidade == 'grave' %}<span class="selo selo-critico">Grave</span>
+              {% elif o.gravidade == 'moderada' %}<span class="selo selo-atencao">Moderada</span>
+              {% else %}<span class="selo">Leve</span>{% endif %}
+            </span>
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
       {% endif %}
 
       {% if atrasadas or antibioticos|selectattr('dias', 'ne', none)|selectattr('dias', 'lt', 0)|list %}
@@ -160,6 +187,21 @@
 
       {% if not total_admin %}
         <p class="vazio-linha painel-corpo"><svg class="ti" aria-hidden="true"><use href="#ti-circle-check"/></svg> Nada esperando decisão da administração.</p>
+      {% endif %}
+
+      {% if vigilancia_pendente %}
+      <div class="pend-grupo pend-grupo-alta">
+        <ul class="pend-lista">
+          <li class="pend-item">
+            <span class="pend-hora-icone"><svg class="ti" aria-hidden="true"><use href="#ti-alert-triangle"/></svg></span>
+            <span class="pend-corpo">
+              <span class="pend-titulo"><a href="{{ url_for('listar_ocorrencias') }}">Queda com lesão esperando notificação à vigilância</a></span>
+              <span class="pend-sub">A casa precisa notificar; o sistema não notifica por você</span>
+            </span>
+            <span class="pend-lado"><span class="selo selo-atencao">{{ vigilancia_pendente }}</span></span>
+          </li>
+        </ul>
+      </div>
       {% endif %}
 
       {% if atrasos_financeiro %}

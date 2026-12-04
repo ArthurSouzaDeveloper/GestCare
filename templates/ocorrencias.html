@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block titulo %}Ocorrências{% endblock %}
+
+{% block conteudo %}
+<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;gap:1rem;flex-wrap:wrap">
+  <div>
+    <h1 class="titulo-pagina">Ocorrências</h1>
+    <p class="subtitulo" style="margin-bottom:0">
+      {{ ocorrencias|length }} registro{{ 's' if ocorrencias|length != 1 }}
+      {% if vigilancia_pendente %} · <strong>{{ vigilancia_pendente }}</strong> esperando notificação à vigilância{% endif %}
+    </p>
+  </div>
+</div>
+
+<form method="GET" class="secao" style="display:flex;gap:.75rem;align-items:flex-end;flex-wrap:wrap;margin-bottom:1rem">
+  <div class="form-grupo" style="margin:0">
+    <label class="form-label" for="tipo">Tipo</label>
+    <select class="form-select" id="tipo" name="tipo">
+      <option value="">Todos</option>
+      {% for chave, texto in TIPOS_OCORRENCIA.items() %}
+      <option value="{{ chave }}" {{ 'selected' if filtro_tipo == chave }}>{{ texto }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="form-grupo" style="margin:0">
+    <label class="form-label" for="paciente">Residente</label>
+    <select class="form-select" id="paciente" name="paciente">
+      <option value="">Todos</option>
+      {% for p in pacientes %}
+      <option value="{{ p.id }}" {{ 'selected' if filtro_pac == p.id }}>{{ p.nome }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <button type="submit" class="botao botao-secundario">Filtrar</button>
+</form>
+
+<div class="secao">
+  {% if ocorrencias %}
+  <ul class="med-lista">
+    {% for o in ocorrencias %}
+    <li class="med-item">
+      <div>
+        <strong>{{ TIPOS_OCORRENCIA.get(o.tipo, o.tipo) }}</strong>
+        {% if o.gravidade == 'grave' %}<span class="selo selo-atencao">Grave</span>
+        {% elif o.gravidade == 'moderada' %}<span class="selo selo-info">Moderada</span>{% endif %}
+        {% if o.cancelada_em %}<span class="selo">Cancelada</span>{% endif %}
+        {% if o.vigilancia_devida and not o.vigilancia_comunicada_em and not o.cancelada_em %}
+        <span class="selo selo-atencao">Notificar vigilância</span>{% endif %}
+        <p class="med-instrucao">
+          {{ o.paciente_nome }}{% if o.quarto %} · Quarto {{ o.quarto }}{% endif %}
+          · {{ o.ocorrido_em|data_br }} às {{ o.ocorrido_em[11:16] }}{% if o.local %} · {{ o.local }}{% endif %}
+        </p>
+        <p class="txt-meta">{{ o.descricao|truncate(140) }}</p>
+      </div>
+      <div class="med-acoes">
+        <a class="botao botao-secundario botao-pequeno"
+           href="{{ url_for('detalhe_ocorrencia', ocorrencia_id=o.id) }}">Ver</a>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="txt-meta">Nenhuma ocorrência registrada com esses filtros.</p>
+  {% endif %}
+</div>
+{% endblock %}
