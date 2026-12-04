@@ -1,5 +1,6 @@
 import bcrypt
 import uuid
+import secrets
 import json
 import base64
 import atexit
@@ -352,6 +353,14 @@ def init_db():
                 data_cadastro TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         ''')
+        # Exclusão reversível da casa: em vez de apagar, marca quando e por quem
+        # foi excluída. A casa some da lista, ninguém dela entra, e dá para restaurar.
+        for coluna in ('excluida_em TEXT', 'excluida_por INTEGER'):
+            try:
+                cursor.execute(f'ALTER TABLE casas ADD COLUMN {coluna}')
+            except Exception:
+                pass
+
         # Migration: add slug column if it doesn't exist yet (without UNIQUE — SQLite limitation)
         colunas = [r[1] for r in cursor.execute("PRAGMA table_info(casas)").fetchall()]
         if 'slug' not in colunas:
@@ -473,7 +482,8 @@ def init_db():
             pass
         # Exclusão reversível: em vez de apagar a linha, marca quando e por quem
         # foi excluído. O usuário fica fora da lista, sem acesso, e pode ser restaurado.
-        for coluna in ('excluido_em TEXT', 'excluido_por INTEGER', 'atualizado_em TEXT'):
+        for coluna in ('excluido_em TEXT', 'excluido_por INTEGER', 'atualizado_em TEXT',
+                       'senha_provisoria_em TEXT'):
             try:
                 cursor.execute(f'ALTER TABLE usuarios ADD COLUMN {coluna}')
             except Exception:
@@ -705,6 +715,26 @@ def init_db():
             for coluna in ('conta_id INTEGER', 'conta_nome TEXT'):
                 if coluna.split()[0] not in existentes:
                     cursor.execute(f'ALTER TABLE {tabela} ADD COLUMN {coluna}')
+
+        # Auditoria dos acessos do suporte ao login do administrador da casa.
+        # Cada vez que o suporte abre a tela de acessos de uma casa ou define uma
+        # senha provisória, fica registrado aqui. Sem FK: o registro precisa
+        # sobreviver à casa e à conta que descreve.
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS acessos_admin_casa (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                casa_id INTEGER,
+                casa_nome TEXT,
+                suporte_id INTEGER,
+                suporte_nome TEXT,
+                acao TEXT NOT NULL,
+                alvo_id INTEGER,
+                alvo_email TEXT,
+                em TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+            )
+        ''')
+        cursor.execute('CREATE INDEX IF NOT EXISTS idx_acessos_admin_casa '
+                       'ON acessos_admin_casa (casa_id, id)')
 
         # Histórico de alterações: cada exclusão de registro clínico, desligamento
         # e reativação guarda quem fez, quando e uma cópia do que existia.
@@ -970,6 +1000,26 @@ def hash_senha(senha):
 
 def verificar_senha(senha, hash_armazenado):
     return bcrypt.checkpw(senha.encode('utf-8'), hash_armazenado.encode('utf-8'))
+
+
+# Uma senha provisória criada pelo suporte vale um dia. Passado isso ela deixa
+# de abrir o sistema e é preciso pedir outra.
+HORAS_SENHA_PROVISORIA = 24
+
+
+def senha_provisoria_vencida(usuario):
+    """True quando a conta está com senha provisória e ela passou da validade."""
+    try:
+        marcada = usuario['senha_provisoria_em']
+    except (KeyError, IndexError):
+        return False
+    if not marcada:
+        return False
+    try:
+        criada = datetime.strptime(str(marcada)[:19], '%Y-%m-%d %H:%M:%S')
+    except ValueError:
+        return False
+    return datetime.now() - criada > timedelta(hours=HORAS_SENHA_PROVISORIA)
 
 
 def login_obrigatorio(f):
@@ -1287,14 +1337,19 @@ def slug_unico(conn, base_slug, excluir_id=None):
 @login_obrigatorio
 @apenas_superadmin
 def listar_casas():
+    ver_excluidas = request.args.get('ver') == 'excluidas'
+    filtro = 'c.excluida_em IS NOT NULL' if ver_excluidas else 'c.excluida_em IS NULL'
     with get_db() as conn:
-        casas = conn.execute('''
+        casas = conn.execute(f'''
             SELECT c.*,
                    (SELECT COUNT(*) FROM pacientes WHERE casa_id = c.id AND ativo = 1) as total_pacientes,
                    (SELECT COUNT(*) FROM usuarios WHERE casa_id = c.id AND ativo = 1) as total_usuarios
-            FROM casas c ORDER BY c.nome
+            FROM casas c WHERE {filtro} ORDER BY c.nome
         ''').fetchall()
-    return render_template('casas.html', casas=casas)
+        total_excluidas = conn.execute(
+            'SELECT COUNT(*) FROM casas WHERE excluida_em IS NOT NULL').fetchone()[0]
+    return render_template('casas.html', casas=casas, ver_excluidas=ver_excluidas,
+                           total_excluidas=total_excluidas)
 
 
 @app.route('/admin/casas/nova', methods=['GET', 'POST'])
@@ -1374,6 +1429,167 @@ def toggle_casa(casa_id):
     return redirect(url_for('listar_casas'))
 
 
+@app.route('/admin/casas/<int:casa_id>/excluir', methods=['POST'])
+@login_obrigatorio
+@apenas_superadmin
+def excluir_casa(casa_id):
+    """Tira a casa da lista e corta o acesso de todo mundo dela. Nada é apagado:
+    dá para restaurar depois, com os mesmos dados."""
+    with get_db() as conn:
+        casa = conn.execute('SELECT * FROM casas WHERE id = ? AND excluida_em IS NULL',
+                            (casa_id,)).fetchone()
+        if not casa:
+            flash('Casa não encontrada.', 'erro')
+            return redirect(url_for('listar_casas'))
+        conn.execute("UPDATE casas SET ativo = 0, excluida_em = datetime('now', 'localtime'), "
+                     "excluida_por = ? WHERE id = ?", (session.get('usuario_id'), casa_id))
+    log.warning('casa_excluida', extra={'gc_action': 'excluir_casa',
+                'gc_user_id': session.get('usuario_id'), 'gc_casa_id': casa_id})
+    flash(f'Casa "{casa["nome"]}" excluída. Ela fica em "Excluídas" e pode ser restaurada.',
+          'sucesso')
+    return redirect(url_for('listar_casas'))
+
+
+@app.route('/admin/casas/<int:casa_id>/restaurar', methods=['POST'])
+@login_obrigatorio
+@apenas_superadmin
+def restaurar_casa(casa_id):
+    with get_db() as conn:
+        casa = conn.execute('SELECT * FROM casas WHERE id = ? AND excluida_em IS NOT NULL',
+                            (casa_id,)).fetchone()
+        if not casa:
+            flash('Só dá para restaurar uma casa que está em "Excluídas".', 'erro')
+            return redirect(url_for('listar_casas', ver='excluidas'))
+        conn.execute('UPDATE casas SET ativo = 1, excluida_em = NULL, excluida_por = NULL '
+                     'WHERE id = ?', (casa_id,))
+    flash(f'Casa "{casa["nome"]}" restaurada. O acesso voltou como era antes.', 'sucesso')
+    return redirect(url_for('listar_casas'))
+
+
+# Tabelas ligadas ao paciente: somem junto quando a casa é apagada de vez.
+_TABELAS_DO_PACIENTE = ('condicoes', 'ficha_psicologica', 'profissionais_consultados',
+                        'comorbidades_dieta', 'visitas', 'evolucoes_medicas', 'exames')
+# Estas penduram no remédio, não no paciente.
+_TABELAS_DO_MEDICAMENTO = ('horarios_medicamento', 'doses_administradas')
+
+
+@app.route('/admin/casas/<int:casa_id>/apagar', methods=['POST'])
+@login_obrigatorio
+@apenas_superadmin
+def apagar_casa_definitivo(casa_id):
+    """Apaga de vez uma casa que já está em "Excluídas", com tudo o que é dela:
+    moradores, fichas, registros, contas e fotos de identidade. Não tem volta.
+    Para confirmar, o nome da casa precisa ser digitado igual."""
+    with get_db() as conn:
+        casa = conn.execute('SELECT * FROM casas WHERE id = ? AND excluida_em IS NOT NULL',
+                            (casa_id,)).fetchone()
+        if not casa:
+            flash('Só dá para apagar de vez uma casa que já está em "Excluídas".', 'erro')
+            return redirect(url_for('listar_casas', ver='excluidas'))
+        if request.form.get('confirmacao', '').strip() != casa['nome']:
+            flash('O nome digitado não confere. A casa não foi apagada.', 'erro')
+            return redirect(url_for('listar_casas', ver='excluidas'))
+
+        # Fotos de documento e de rosto saem do disco antes das linhas do banco.
+        for v in conn.execute('SELECT * FROM verificacoes_identidade WHERE casa_id = ?',
+                              (casa_id,)).fetchall():
+            _apagar_arquivos_identidade(v['foto_documento'], v['foto_rosto'])
+
+        pacientes = [p['id'] for p in conn.execute(
+            'SELECT id FROM pacientes WHERE casa_id = ?', (casa_id,)).fetchall()]
+        if pacientes:
+            marcas = ','.join('?' * len(pacientes))
+            for tabela in _TABELAS_DO_MEDICAMENTO:
+                conn.execute(f'DELETE FROM {tabela} WHERE medicamento_id IN '
+                             f'(SELECT id FROM medicamentos WHERE paciente_id IN ({marcas}))',
+                             pacientes)
+            for tabela in _TABELAS_DO_PACIENTE + ('medicamentos',):
+                conn.execute(f'DELETE FROM {tabela} WHERE paciente_id IN ({marcas})', pacientes)
+        for tabela in ('acessos_identidade', 'verificacoes_identidade', 'consentimentos_biometria',
+                       'aceites_termo', 'historico_alteracoes', 'acessos_admin_casa',
+                       'pacientes', 'usuarios'):
+            try:
+                conn.execute(f'DELETE FROM {tabela} WHERE casa_id = ?', (casa_id,))
+            except sqlite3.OperationalError:
+                pass
+        conn.execute('DELETE FROM casas WHERE id = ?', (casa_id,))
+    log.warning('casa_apagada_definitivo', extra={'gc_action': 'apagar_casa',
+                'gc_user_id': session.get('usuario_id'), 'gc_casa_id': casa_id})
+    flash(f'Casa "{casa["nome"]}" apagada definitivamente, com todos os dados dela.', 'sucesso')
+    return redirect(url_for('listar_casas', ver='excluidas'))
+
+
+# --- Login do administrador da casa (para o suporte reenviar) ----------------
+# O login é o e-mail de acesso: pode ser mostrado e copiado. A senha é guardada
+# cifrada (bcrypt) e não existe em lugar nenhum em texto, nem para o suporte;
+# por isso o caminho de recuperação é definir uma senha provisória, que aparece
+# uma única vez na tela e deve ser trocada pelo administrador em "Meu perfil".
+
+_ALFABETO_SENHA = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789'
+
+
+def gerar_senha_provisoria():
+    """Senha fácil de ditar: duas partes de 4 caracteres, sem letras ambíguas."""
+    sorteio = ''.join(secrets.choice(_ALFABETO_SENHA) for _ in range(8))
+    return f'{sorteio[:4]}-{sorteio[4:]}'
+
+
+def registrar_acesso_admin_casa(conn, casa, acao, alvo=None):
+    conn.execute(
+        'INSERT INTO acessos_admin_casa (casa_id, casa_nome, suporte_id, suporte_nome, '
+        'acao, alvo_id, alvo_email) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        (casa['id'], casa['nome'], session.get('usuario_id'), session.get('usuario_nome'),
+         acao, (alvo['id'] if alvo else None), (alvo['email'] if alvo else None)))
+
+
+def _admins_da_casa(conn, casa_id):
+    return conn.execute(
+        "SELECT id, nome, email, ativo, criado_em FROM usuarios "
+        "WHERE casa_id = ? AND perfil = 'admin' AND excluido_em IS NULL "
+        "ORDER BY ativo DESC, id", (casa_id,)).fetchall()
+
+
+@app.route('/admin/casas/<int:casa_id>/acessos')
+@login_obrigatorio
+@apenas_superadmin
+def acessos_casa(casa_id):
+    with get_db() as conn:
+        casa = conn.execute('SELECT * FROM casas WHERE id = ?', (casa_id,)).fetchone()
+        if not casa:
+            flash('Casa não encontrada.', 'erro')
+            return redirect(url_for('listar_casas'))
+        admins = _admins_da_casa(conn, casa_id)
+        registrar_acesso_admin_casa(conn, casa, 'ver_login')
+        auditoria = conn.execute(
+            'SELECT * FROM acessos_admin_casa WHERE casa_id = ? ORDER BY id DESC LIMIT 10',
+            (casa_id,)).fetchall()
+    provisoria = session.pop('senha_provisoria', None)
+    return render_template('casa_acessos.html', casa=casa, admins=admins,
+                           auditoria=auditoria, provisoria=provisoria)
+
+
+@app.route('/admin/casas/<int:casa_id>/acessos/<int:usuario_id>/senha-provisoria', methods=['POST'])
+@login_obrigatorio
+@apenas_superadmin
+def senha_provisoria_admin_casa(casa_id, usuario_id):
+    with get_db() as conn:
+        casa = conn.execute('SELECT * FROM casas WHERE id = ?', (casa_id,)).fetchone()
+        alvo = conn.execute(
+            "SELECT id, nome, email FROM usuarios WHERE id = ? AND casa_id = ? "
+            "AND perfil = 'admin' AND excluido_em IS NULL", (usuario_id, casa_id)).fetchone()
+        if not casa or not alvo:
+            flash('Conta de administrador não encontrada nesta casa.', 'erro')
+            return redirect(url_for('listar_casas'))
+        senha = gerar_senha_provisoria()
+        conn.execute('UPDATE usuarios SET senha = ?, senha_provisoria_em = datetime("now", "localtime"), '
+                     'atualizado_em = datetime("now", "localtime") WHERE id = ?',
+                     (hash_senha(senha), alvo['id']))
+        registrar_acesso_admin_casa(conn, casa, 'senha_provisoria', alvo)
+    session['senha_provisoria'] = {'nome': alvo['nome'], 'email': alvo['email'], 'senha': senha}
+    flash('Senha provisória criada. Ela aparece uma única vez nesta tela.', 'sucesso')
+    return redirect(url_for('acessos_casa', casa_id=casa_id))
+
+
 # ============================================================================
 # AUTENTICAÇÃO
 # ============================================================================
@@ -1421,6 +1637,14 @@ def login_casa(slug):
         if usuario and usuario['casa_id'] and (not casa or not casa['ativo']):
             flash('O acesso da sua instituição está temporariamente desativado. Contate o suporte.', 'erro')
             return render_template('login.html', casa_preselecionar=casa_pre)
+
+        if usuario and verificar_senha(senha, usuario['senha']) and senha_provisoria_vencida(usuario):
+            flash('A senha provisória venceu. Peça uma nova ao suporte.', 'erro')
+            return render_template('login.html', casa_preselecionar=casa_pre)
+
+        if usuario and verificar_senha(senha, usuario['senha']) and senha_provisoria_vencida(usuario):
+            flash('A senha provisória venceu. Peça uma nova ao suporte.', 'erro')
+            return render_template('login.html')
 
         if usuario and verificar_senha(senha, usuario['senha']):
             session.permanent = False
@@ -1715,7 +1939,8 @@ def meu_perfil():
             try:
                 if quer_trocar_senha:
                     conn.execute(
-                        'UPDATE usuarios SET nome = ?, email = ?, senha = ? WHERE id = ?',
+                        'UPDATE usuarios SET nome = ?, email = ?, senha = ?, '
+                        'senha_provisoria_em = NULL WHERE id = ?',
                         (nome, email, hash_senha(senha_nova), usuario_id)
                     )
                 else:
@@ -2253,7 +2478,8 @@ def editar_usuario(usuario_id):
             sets = ', '.join(f'{campo} = ?' for campo in novos)
             try:
                 conn.execute(
-                    f"UPDATE usuarios SET {sets}, atualizado_em = datetime('now') WHERE id = ? AND casa_id = ?",
+                    f"UPDATE usuarios SET {sets}, senha_provisoria_em = NULL, "
+                    f"atualizado_em = datetime('now') WHERE id = ? AND casa_id = ?",
                     (*novos.values(), usuario_id, casa_id_atual())
                 )
             except sqlite3.IntegrityError:
@@ -5155,8 +5381,7 @@ def visao_exames():
               'titulo': r['tipo_exame'], 'detalhe': r['laboratorio'] or '', 'data': r['data_exame'],
               'selo': 'Sem resultado' if not (r['resultado'] or '').strip() and not (r['arquivo_nome'] or '').strip() else '',
               'url': url_for('listar_exames', paciente_id=r['paciente_id'])} for r in linhas]
-    return _visao('Exames', 'microscope',
-                  'Comece pelo nome do paciente ou veja os exames que ainda estão sem resultado.',
+    return _visao('Exames', 'microscope', '',
                   [{'nome': 'situacao', 'rotulo': 'Mostrar', 'valor': situacao,
                     'opcoes': [('pendente', 'Sem resultado'), ('todos', 'Todos os exames')]}],
                   itens, total, pagina, POR_PAGINA, 'Nenhum exame com esse recorte.', 'visao_exames')
@@ -5185,7 +5410,7 @@ def visao_visitas():
               'detalhe': ' às '.join(x for x in [r['hora_entrada'], r['hora_saida']] if x) if r['hora_entrada'] else '',
               'data': r['data_visita'], 'selo': '',
               'url': url_for('listar_visitas', paciente_id=r['paciente_id'])} for r in linhas]
-    return _visao('Visitas', 'users', 'Quem visitou e quando. Abre mostrando as visitas de hoje.',
+    return _visao('Visitas', 'users', '',
                   [{'nome': 'periodo', 'rotulo': 'Período', 'valor': periodo,
                     'opcoes': [('hoje', 'Hoje'), ('7d', 'Últimos 7 dias'), ('todas', 'Todas')]}],
                   itens, total, pagina, POR_PAGINA, 'Nenhuma visita nesse período.', 'visao_visitas')
@@ -5214,7 +5439,7 @@ def visao_evolucoes():
               'detalhe': (r['descricao'] or '')[:160] + ('…' if len(r['descricao'] or '') > 160 else ''),
               'data': r['data_evolucao'], 'selo': '',
               'url': url_for('listar_evolucoes', paciente_id=r['paciente_id'])} for r in linhas]
-    return _visao('Evoluções', 'clipboard-list', 'Registros clínicos recentes de toda a casa.',
+    return _visao('Evoluções', 'clipboard-list', '',
                   [{'nome': 'periodo', 'rotulo': 'Período', 'valor': periodo,
                     'opcoes': [('24h', 'Últimas 24 horas'), ('7d', 'Últimos 7 dias'), ('todas', 'Todas')]}],
                   itens, total, pagina, POR_PAGINA, 'Nenhuma evolução nesse período.', 'visao_evolucoes')
@@ -5241,7 +5466,7 @@ def visao_medicamentos():
                   'titulo': a['medicamento'] + (f" {a['dosagem']}" if a['dosagem'] else ''),
                   'detalhe': 'Horário previsto ' + a['horario'], 'data': 'hoje', 'selo': 'Sem registro',
                   'url': url_for('detalhe_paciente', paciente_id=a['paciente_id'])} for a in parte]
-        return _visao('Medicamentos', 'pill', 'Visão geral de remédios da casa. Só leitura: registre a dose na ficha do paciente.',
+        return _visao('Medicamentos', 'pill', '',
                       filtros, itens, total, pagina, POR_PAGINA, 'Nenhuma dose pendente agora.', 'visao_medicamentos')
     where, params = _base_visao()
     where.append('m.ativo = 1')
@@ -5260,7 +5485,7 @@ def visao_medicamentos():
               'data': ('até ' + r['data_fim_tratamento']) if r['data_fim_tratamento'] else '',
               'selo': 'Antibiótico' if r['eh_antibiotico'] else '',
               'url': url_for('detalhe_paciente', paciente_id=r['paciente_id'])} for r in linhas]
-    return _visao('Medicamentos', 'pill', 'Visão geral de remédios da casa. Só leitura: registre a dose na ficha do paciente.',
+    return _visao('Medicamentos', 'pill', '',
                   filtros, itens, total, pagina, POR_PAGINA, 'Nenhum medicamento com esse recorte.', 'visao_medicamentos')
 
 

@@ -3,7 +3,6 @@
 
 {% block conteudo %}
 <h1 class="titulo-pagina"><svg class="ti" aria-hidden="true"><use href="#ti-id"/></svg> Verificar minha identidade</h1>
-<p class="subtitulo">A casa confere seu documento e sua foto antes de liberar o acesso completo.</p>
 
 {% set pendente = verificacoes|selectattr('status', 'equalto', 'pendente')|list %}
 
