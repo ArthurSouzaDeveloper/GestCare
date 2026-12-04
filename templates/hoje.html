@@ -5,7 +5,7 @@
 {% block conteudo %}
 {% set pct = ((doses_registradas / doses_previstas) * 100) | round | int if doses_previstas else 0 %}
 {% set total_cuidado = total_atrasadas + antibioticos|length %}
-{% set total_admin = exames_pendentes + identidades_pendentes %}
+{% set total_admin = exames_pendentes + identidades_pendentes + atrasos_financeiro|length %}
 
 <div class="pagina-cabecalho">
   <div class="pagina-cabecalho-texto">
@@ -60,6 +60,13 @@
     <span class="indicador-valor num">{{ visitas_hoje }}</span>
     <span class="indicador-nota">registradas</span>
   </a>
+  {% if atrasos_valor %}
+  <a class="indicador indicador-atencao" href="{{ url_for('financeiro_atrasos') }}">
+    <span class="indicador-rotulo">Mensalidades em atraso</span>
+    <span class="indicador-valor num">R$ {{ atrasos_valor|dinheiro }}</span>
+    <span class="indicador-nota">{{ atrasos_financeiro|length }} cobrança{{ 's' if atrasos_financeiro|length != 1 }} vencida{{ 's' if atrasos_financeiro|length != 1 }}</span>
+  </a>
+  {% endif %}
   {% if identidades_pendentes %}
   <a class="indicador indicador-atencao" href="{{ url_for('repositorio') }}">
     <span class="indicador-rotulo">Documentos a revisar</span>
@@ -151,6 +158,24 @@
 
       {% if not total_admin %}
         <p class="vazio-linha painel-corpo"><svg class="ti" aria-hidden="true"><use href="#ti-circle-check"/></svg> Nada esperando decisão da administração.</p>
+      {% endif %}
+
+      {% if atrasos_financeiro %}
+      <div class="pend-grupo pend-grupo-baixa">
+        <ul class="pend-lista">
+          {% for a in atrasos_financeiro %}
+          <li class="pend-item">
+            <span class="pend-hora-icone"><svg class="ti" aria-hidden="true"><use href="#ti-receipt"/></svg></span>
+            <span class="pend-corpo">
+              <span class="pend-titulo"><a href="{{ url_for('detalhe_cobranca', cobranca_id=a.id) }}">Mensalidade de {{ a.paciente_nome }}</a></span>
+              <span class="pend-sub">{{ rotulo_competencia(a.competencia) }} · venceu em {{ a.vencimento|data_br }} · responsável {{ a.responsavel_nome }}</span>
+            </span>
+            <span class="pend-lado"><span class="selo selo-atencao">Falta R$ {{ a.falta|dinheiro }}</span></span>
+          </li>
+          {% endfor %}
+        </ul>
+        <p class="pend-mais"><a class="link-acao" href="{{ url_for('financeiro_atrasos') }}">Ver tudo que está em atraso <svg class="ti" aria-hidden="true"><use href="#ti-arrow-right"/></svg></a></p>
+      </div>
       {% endif %}
 
       {% if exames_espera or identidades_pendentes %}

@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block titulo %}Em atraso{% endblock %}
+
+{% block conteudo %}
+<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;gap:1rem;flex-wrap:wrap">
+  <div>
+    <h1 class="titulo-pagina">Em atraso</h1>
+    <p class="subtitulo" style="margin-bottom:0">
+      {{ atrasadas|length }} cobrança{{ 's' if atrasadas|length != 1 }} vencida{{ 's' if atrasadas|length != 1 }}
+      {% if atrasadas %}· <strong>R$ {{ total|dinheiro }}</strong> a receber{% endif %}
+    </p>
+  </div>
+  <a href="{{ url_for('financeiro_mes') }}" class="botao botao-secundario">Mensalidades do mês</a>
+</div>
+
+<div class="secao">
+  {% if atrasadas %}
+  <p class="txt-meta">
+    Só o que foi registrado: esta lista soma as cobranças vencidas que ainda não foram pagas por inteiro.
+    Ela não cobra ninguém sozinha nem marca nada no cadastro do residente.
+  </p>
+  <ul class="med-lista">
+    {% for i in atrasadas %}
+    <li class="med-item">
+      <div>
+        <strong>{{ i.paciente_nome }}</strong>
+        <span class="selo selo-atencao">{{ i.dias }} dia{{ 's' if i.dias != 1 }}</span>
+        <p class="med-instrucao">
+          Falta R$ {{ i.falta|dinheiro }} de R$ {{ i.valor|dinheiro }} ·
+          {{ rotulo_competencia(i.competencia) }} · venceu em {{ i.vencimento|data_br }}
+        </p>
+        <p class="txt-meta">
+          Responsável: {{ i.responsavel_nome }}{% if i.responsavel_telefone %} · {{ i.responsavel_telefone }}{% endif %}
+        </p>
+      </div>
+      <div class="med-acoes">
+        <a class="botao botao-secundario botao-pequeno"
+           href="{{ url_for('detalhe_cobranca', cobranca_id=i.id) }}">Ver cobrança</a>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="txt-meta">Nenhuma cobrança vencida em aberto.</p>
+  {% endif %}
+</div>
+{% endblock %}
