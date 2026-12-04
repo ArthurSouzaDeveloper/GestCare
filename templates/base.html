@@ -45,7 +45,8 @@
   {# Cinco grupos que respondem a quem usa e para quê, no lugar dos três
      grupos técnicos de antes. Grupo sem nenhum item permitido não aparece:
      "Casa" só acende quando contratos e quartos existirem. #}
-  {% set _residentes = [('index', 'Residentes', 'users')] %}
+  {% set _residentes = [('index', 'Residentes', 'users'),
+                        ('listar_quartos', 'Quartos e leitos', 'bed')] %}
   {% set _administracao = [] %}
   {% set _casa = [] %}
   {% if perfil == 'admin' %}
