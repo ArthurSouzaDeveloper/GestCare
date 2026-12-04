@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block titulo %}Escrever passagem{% endblock %}
+
+{% block conteudo %}
+<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1.5rem">
+  <div>
+    <h1 class="titulo-pagina">Escrever passagem</h1>
+    <p class="subtitulo">O que a próxima equipe precisa saber</p>
+  </div>
+  <a href="{{ url_for('listar_plantoes') }}" class="botao botao-secundario">← Voltar</a>
+</div>
+
+<div class="secao secao-estreita">
+  <form method="POST">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+    <div class="form-grupo">
+      <label class="form-label" for="turno">Turno <span class="form-obrigatorio">*</span></label>
+      <select class="form-select" id="turno" name="turno" required>
+        {% for chave, texto in TURNOS.items() %}
+        <option value="{{ chave }}" {{ 'selected' if v.turno == chave }}>{{ texto }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="form-grupo">
+      <label class="form-label" for="data_ref">Dia <span class="form-obrigatorio">*</span></label>
+      <input class="form-input" type="date" id="data_ref" name="data_ref" required
+             value="{{ v.data_ref or '' }}" max="{{ hoje_iso }}">
+    </div>
+
+    <div class="form-grupo">
+      <label class="form-label" for="texto">Como foi o turno <span class="form-obrigatorio">*</span></label>
+      <textarea class="form-input" id="texto" name="texto" rows="6" required
+                maxlength="4000">{{ v.texto or '' }}</textarea>
+    </div>
+
+    <div class="form-grupo">
+      <label class="form-label" for="pendencias">O que ficou pendente</label>
+      <textarea class="form-input" id="pendencias" name="pendencias" rows="4"
+                maxlength="2000">{{ v.pendencias or '' }}</textarea>
+    </div>
+
+    <div class="form-botoes" style="margin-top:1.5rem">
+      <button type="submit" class="botao botao-primario">Registrar passagem</button>
+      <a href="{{ url_for('listar_plantoes') }}" class="botao botao-secundario">Cancelar</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

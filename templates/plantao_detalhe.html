@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block titulo %}Passagem de plantão{% endblock %}
+
+{% block conteudo %}
+<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1.5rem;gap:1rem;flex-wrap:wrap">
+  <div>
+    <h1 class="titulo-pagina">{{ TURNOS.get(p.turno, p.turno) }} · {{ p.data_ref|data_br }}</h1>
+    <p class="subtitulo" style="margin-bottom:0">
+      {{ p.registrado_por_nome or 'Equipe' }} · escrita em {{ p.criado_em|data_br }}
+      {% if p.cancelada_em %}<span class="selo">Cancelada</span>{% endif %}
+    </p>
+  </div>
+  <a href="{{ url_for('listar_plantoes') }}" class="botao botao-secundario">← Voltar</a>
+</div>
+
+{% if p.cancelada_em %}
+<div class="secao">
+  <p class="txt-meta">Cancelada em {{ p.cancelada_em|data_br }}. Motivo: {{ p.cancelada_motivo }}</p>
+</div>
+{% endif %}
+
+<div class="secao">
+  <h2 class="secao-titulo">Como foi o turno</h2>
+  <p style="white-space:pre-wrap">{{ p.texto }}</p>
+  {% if p.pendencias %}
+  <h2 class="secao-titulo" style="margin-top:1.25rem">O que ficou pendente</h2>
+  <p style="white-space:pre-wrap">{{ p.pendencias }}</p>
+  {% endif %}
+</div>
+
+<div class="secao">
+  <h2 class="secao-titulo">Quem já leu</h2>
+  {% if leituras %}
+  <ul class="med-lista">
+    {% for l in leituras %}
+    <li class="med-item"><div><strong>{{ l.usuario_nome or 'Conta sem nome' }}</strong>
+      <p class="txt-meta">{{ l.lido_em|data_br }}</p></div></li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="txt-meta">Ninguém confirmou a leitura ainda.</p>
+  {% endif %}
+
+  {% if not p.cancelada_em %}
+    {% if ja_li %}
+    <p class="txt-meta" style="margin-top:.75rem">Você confirmou a leitura desta passagem.</p>
+    {% else %}
+    <form method="POST" action="{{ url_for('confirmar_leitura_plantao', plantao_id=p.id) }}"
+          style="margin-top:.75rem">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="botao botao-primario">Li a passagem</button>
+    </form>
+    {% endif %}
+  {% endif %}
+</div>
+
+{% if session.usuario_perfil == 'admin' and not p.cancelada_em %}
+<div class="secao">
+  <h2 class="secao-titulo">Cancelar esta passagem</h2>
+  <form method="POST" action="{{ url_for('cancelar_plantao', plantao_id=p.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="form-grupo">
+      <label class="form-label" for="motivo">Motivo <span class="form-obrigatorio">*</span></label>
+      <input class="form-input" type="text" id="motivo" name="motivo" required maxlength="200">
+    </div>
+    <button type="submit" class="botao botao-secundario">Cancelar passagem</button>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

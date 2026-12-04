@@ -87,6 +87,44 @@
 <div class="painel-grade">
   <div class="painel-coluna">
 
+    {# ── Passagem de plantão: o que a equipe que saiu deixou escrito. A
+       confirmação de leitura é por conta, uma vez por pessoa. ──────── #}
+    <section class="painel" aria-labelledby="h-plantao">
+      <div class="painel-cabecalho">
+        <h2 class="painel-titulo" id="h-plantao">Passagem de plantão</h2>
+        <a class="link-acao" href="{{ url_for('listar_plantoes') }}">Todas as passagens <svg class="ti" aria-hidden="true"><use href="#ti-arrow-right"/></svg></a>
+      </div>
+      {% if plantao %}
+      <div class="painel-corpo">
+        <p class="txt-meta">{{ TURNOS.get(plantao.turno, plantao.turno) }} de {{ plantao.data_ref|data_br }}
+          · {{ plantao.registrado_por_nome or 'Equipe' }}
+          · {{ plantao_leituras|length }} leitura{{ 's' if plantao_leituras|length != 1 }} confirmada{{ 's' if plantao_leituras|length != 1 }}</p>
+        <p style="white-space:pre-wrap">{{ plantao.texto|truncate(400) }}</p>
+        {% if plantao.pendencias %}
+        <p class="txt-meta" style="margin-top:.5rem"><strong>Pendente:</strong> {{ plantao.pendencias|truncate(200) }}</p>
+        {% endif %}
+        <div style="display:flex;gap:.5rem;align-items:center;margin-top:.75rem;flex-wrap:wrap">
+          {% if plantao_lido %}
+          <span class="selo">Você já confirmou a leitura</span>
+          {% else %}
+          <form method="POST" action="{{ url_for('confirmar_leitura_plantao', plantao_id=plantao.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="voltar" value="{{ url_for('hoje') }}">
+            <button type="submit" class="botao botao-primario botao-pequeno">Li a passagem</button>
+          </form>
+          {% endif %}
+          <a class="botao botao-secundario botao-pequeno" href="{{ url_for('detalhe_plantao', plantao_id=plantao.id) }}">Ver tudo</a>
+          {% if pode('passar_plantao') %}
+          <a class="botao botao-secundario botao-pequeno" href="{{ url_for('novo_plantao') }}">Escrever passagem</a>
+          {% endif %}
+        </div>
+      </div>
+      {% else %}
+      <p class="vazio-linha painel-corpo">Nenhuma passagem escrita nas últimas 24 horas.
+        {% if pode('passar_plantao') %}<a href="{{ url_for('novo_plantao') }}">Escrever passagem</a>.{% endif %}</p>
+      {% endif %}
+    </section>
+
     {# ── Painel por perfil: a enfermagem vê primeiro o cuidado, a
        administração vê primeiro o que espera decisão dela. ──────── #}
 {% macro bloco_cuidado() %}
