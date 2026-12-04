@@ -5,13 +5,6 @@
 <h1 class="titulo-pagina">
   {% if paciente %}Editar paciente{% else %}Novo paciente{% endif %}
 </h1>
-<p class="subtitulo">
-  {% if paciente %}
-    Atualize os dados cadastrais de {{ paciente.nome }}
-  {% else %}
-    Preencha os dados do novo paciente
-  {% endif %}
-</p>
 
 <form method="POST" id="form-paciente" enctype="multipart/form-data"
       action="{% if paciente %}{{ url_for('editar_paciente', paciente_id=paciente.id) }}{% else %}{{ url_for('novo_paciente') }}{% endif %}">
