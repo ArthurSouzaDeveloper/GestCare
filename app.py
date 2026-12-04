@@ -869,6 +869,41 @@ def init_db():
         cursor.execute('CREATE INDEX IF NOT EXISTS idx_ocorrencias_paciente '
                        'ON ocorrencias (paciente_id, ocorrido_em)')
 
+        # ── Passagem de plantão ───────────────────────────────────────────
+        # O que a equipe que sai deixa escrito para a equipe que entra, por
+        # turno. O texto não é apagado nem editado: quem precisar corrigir
+        # escreve outra passagem. A leitura é confirmada por conta, uma vez
+        # por pessoa, para a casa saber quem já leu.
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS plantoes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                casa_id INTEGER NOT NULL,
+                turno TEXT NOT NULL,
+                data_ref TEXT NOT NULL,
+                texto TEXT NOT NULL,
+                pendencias TEXT,
+                cancelada_em TEXT,
+                cancelada_motivo TEXT,
+                registrado_por_id INTEGER,
+                registrado_por_nome TEXT,
+                criado_em TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+            )
+        ''')
+        cursor.execute('CREATE INDEX IF NOT EXISTS idx_plantoes_casa '
+                       'ON plantoes (casa_id, data_ref, turno)')
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS plantao_leituras (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                plantao_id INTEGER NOT NULL,
+                usuario_id INTEGER,
+                usuario_nome TEXT,
+                lido_em TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+                FOREIGN KEY (plantao_id) REFERENCES plantoes(id)
+            )
+        ''')
+        cursor.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_plantao_leitura_unica '
+                       'ON plantao_leituras (plantao_id, usuario_id)')
+
         # Correção de doses registradas pela Agenda antes desta versão: o horário
         # previsto foi gravado só como "08:00", sem data, e o painel Hoje e o portal
         # da família não as encontravam. A data vem do próprio momento do registro.
@@ -1071,6 +1106,7 @@ NOMES_PERFIL = {
 # O que cada perfil pode fazer. Sempre acrescentando: quem está acima tem tudo
 # do de baixo.
 _CUIDADO_DIARIO = {'ver_residentes', 'registrar_dose', 'registrar_visita', 'registrar_evolucao',
+                   'passar_plantao',
                    'registrar_ocorrencia'}
 _CLINICO = _CUIDADO_DIARIO | {'registrar_exame', 'editar_ficha_clinica'}
 _ENFERMAGEM = _CLINICO | {'prescrever_medicamento', 'cadastrar_residente'}
@@ -3607,6 +3643,167 @@ def cancelar_ocorrencia(ocorrencia_id):
 
 
 # ============================================================================
+# PASSAGEM DE PLANTÃO
+# ============================================================================
+
+TURNOS = {'manha': 'Manhã', 'tarde': 'Tarde', 'noite': 'Noite'}
+app.jinja_env.globals['TURNOS'] = TURNOS
+
+
+def _turno_de_agora(agora=None):
+    """Sugestão de turno pela hora do relógio. É só o valor que já vem
+    marcado no formulário: quem escreve pode trocar."""
+    h = (agora or datetime.now()).hour
+    if 7 <= h < 15:
+        return 'manha'
+    if 15 <= h < 23:
+        return 'tarde'
+    return 'noite'
+
+
+def _buscar_plantao(conn, plantao_id):
+    return conn.execute('SELECT * FROM plantoes WHERE id = ? AND casa_id = ?',
+                        (plantao_id, casa_id_atual())).fetchone()
+
+
+def _plantao_do_turno(conn, casa):
+    """A passagem mais recente da casa, se tiver sido escrita nas últimas 24 h,
+    com a marca de quem já confirmou a leitura e se quem está olhando já leu."""
+    p = conn.execute("""
+        SELECT * FROM plantoes WHERE casa_id = ? AND cancelada_em IS NULL
+          AND datetime(criado_em) >= datetime('now', 'localtime', '-1 day')
+        ORDER BY datetime(criado_em) DESC LIMIT 1""", (casa,)).fetchone()
+    if not p:
+        return None, [], False
+    leituras = conn.execute('SELECT usuario_id, usuario_nome, lido_em FROM plantao_leituras '
+                            'WHERE plantao_id = ? ORDER BY lido_em', (p['id'],)).fetchall()
+    eu = session.get('usuario_id')
+    return p, leituras, any(l['usuario_id'] == eu for l in leituras)
+
+
+@app.route('/plantao')
+@login_obrigatorio
+@apenas_equipe
+def listar_plantoes():
+    """As passagens de plantão da casa, da mais recente para a mais antiga."""
+    with get_db() as conn:
+        plantoes = conn.execute("""
+            SELECT p.*, (SELECT COUNT(*) FROM plantao_leituras l WHERE l.plantao_id = p.id) AS leituras
+            FROM plantoes p WHERE p.casa_id = ?
+            ORDER BY p.data_ref DESC, p.criado_em DESC LIMIT 100""", (casa_id_atual(),)).fetchall()
+    return render_template('plantoes.html', plantoes=plantoes)
+
+
+@app.route('/plantao/novo', methods=['GET', 'POST'])
+@login_obrigatorio
+@apenas_equipe
+@exige('passar_plantao')
+def novo_plantao():
+    """Escreve a passagem do turno. Nada é deduzido pelo sistema: o texto é o
+    que a pessoa escreveu, com o nome dela e a hora."""
+    if request.method == 'POST':
+        f = request.form
+        turno = f.get('turno', '')
+        data_ref = f.get('data_ref', '').strip()
+        texto = f.get('texto', '').strip()
+        pendencias = f.get('pendencias', '').strip()
+        v = {'turno': turno, 'data_ref': data_ref, 'texto': texto, 'pendencias': pendencias}
+        erro = None
+        if turno not in TURNOS:
+            erro = 'Escolha o turno.'
+        elif not data_ref:
+            erro = 'Diga o dia do plantão.'
+        elif data_ref > date.today().isoformat():
+            erro = 'O dia do plantão não pode estar no futuro.'
+        elif len(texto) < 5:
+            erro = 'Escreva o que a próxima equipe precisa saber.'
+        if erro:
+            flash(erro, 'erro')
+            return render_template('plantao_form.html', v=v)
+        with get_db() as conn:
+            cur = conn.execute(
+                'INSERT INTO plantoes (casa_id, turno, data_ref, texto, pendencias, '
+                'registrado_por_id, registrado_por_nome) VALUES (?,?,?,?,?,?,?)',
+                (casa_id_atual(), turno, data_ref, texto, pendencias or None,
+                 session.get('usuario_id'), session.get('usuario_nome')))
+            registrar_historico(conn, 'passou o plantão', 'plantao', cur.lastrowid, None,
+                                detalhe=f'{TURNOS[turno]} de {data_ref}')
+            conn.commit()
+            novo_id = cur.lastrowid
+        flash('Passagem de plantão registrada.', 'sucesso')
+        return redirect(url_for('detalhe_plantao', plantao_id=novo_id))
+    return render_template('plantao_form.html',
+                           v={'turno': _turno_de_agora(), 'data_ref': date.today().isoformat()})
+
+
+@app.route('/plantao/<int:plantao_id>')
+@login_obrigatorio
+@apenas_equipe
+def detalhe_plantao(plantao_id):
+    with get_db() as conn:
+        p = _buscar_plantao(conn, plantao_id)
+        if not p:
+            flash('Passagem de plantão não encontrada.', 'erro')
+            return redirect(url_for('listar_plantoes'))
+        leituras = conn.execute('SELECT usuario_id, usuario_nome, lido_em FROM plantao_leituras '
+                                'WHERE plantao_id = ? ORDER BY lido_em', (plantao_id,)).fetchall()
+    eu = session.get('usuario_id')
+    return render_template('plantao_detalhe.html', p=p, leituras=leituras,
+                           ja_li=any(l['usuario_id'] == eu for l in leituras))
+
+
+@app.route('/plantao/<int:plantao_id>/li', methods=['POST'])
+@login_obrigatorio
+@apenas_equipe
+def confirmar_leitura_plantao(plantao_id):
+    """Guarda que esta conta leu a passagem. Uma vez por pessoa; confirmar de
+    novo não muda a hora da primeira leitura."""
+    voltar = request.form.get('voltar') or url_for('detalhe_plantao', plantao_id=plantao_id)
+    with get_db() as conn:
+        p = _buscar_plantao(conn, plantao_id)
+        if not p:
+            flash('Passagem de plantão não encontrada.', 'erro')
+            return redirect(url_for('listar_plantoes'))
+        if p['cancelada_em']:
+            flash('Esta passagem foi cancelada.', 'erro')
+            return redirect(voltar)
+        conn.execute('INSERT OR IGNORE INTO plantao_leituras (plantao_id, usuario_id, usuario_nome) '
+                     'VALUES (?,?,?)',
+                     (plantao_id, session.get('usuario_id'), session.get('usuario_nome')))
+        conn.commit()
+    flash('Leitura confirmada.', 'sucesso')
+    return redirect(voltar)
+
+
+@app.route('/plantao/<int:plantao_id>/cancelar', methods=['POST'])
+@login_obrigatorio
+@apenas_equipe
+@apenas_admin
+def cancelar_plantao(plantao_id):
+    """Para uma passagem escrita por engano. Não apaga o texto: marca com o
+    motivo, porque é registro do cuidado de uma casa cheia de gente."""
+    motivo = request.form.get('motivo', '').strip()
+    with get_db() as conn:
+        p = _buscar_plantao(conn, plantao_id)
+        if not p:
+            flash('Passagem de plantão não encontrada.', 'erro')
+            return redirect(url_for('listar_plantoes'))
+        voltar = url_for('detalhe_plantao', plantao_id=plantao_id)
+        if not motivo:
+            flash('Diga o motivo de cancelar a passagem.', 'erro')
+            return redirect(voltar)
+        if not p['cancelada_em']:
+            registrar_historico(conn, 'cancelou', 'plantao', plantao_id, None,
+                                antes=p, detalhe=motivo)
+            conn.execute("UPDATE plantoes SET cancelada_em = datetime('now', 'localtime'), "
+                         'cancelada_motivo = ? WHERE id = ? AND casa_id = ?',
+                         (motivo[:200], plantao_id, casa_id_atual()))
+            conn.commit()
+    flash('Passagem cancelada. Ela continua na lista, marcada.', 'sucesso')
+    return redirect(voltar)
+
+
+# ============================================================================
 # FINANCEIRO — CONTRATO E MENSALIDADE
 # ============================================================================
 
@@ -5241,6 +5438,7 @@ def hoje():
         vigilancia_pendente = conn.execute(
             'SELECT COUNT(*) FROM ocorrencias WHERE casa_id = ? AND vigilancia_devida = 1 '
             'AND vigilancia_comunicada_em IS NULL AND cancelada_em IS NULL', (casa,)).fetchone()[0]
+        plantao, plantao_leituras, plantao_lido = _plantao_do_turno(conn, casa)
         atrasos_financeiro, atrasos_valor = [], 0
         if pode('gerir_financeiro'):
             atrasos_financeiro = _em_atraso(conn, limite=5)
@@ -5305,6 +5503,8 @@ def hoje():
                            exames_espera=exames_espera, identidades_pendentes=identidades_pendentes,
                            atrasos_financeiro=atrasos_financeiro, atrasos_valor=atrasos_valor,
                            ocorrencias_recentes=ocorrencias_recentes,
+                           plantao=plantao, plantao_leituras=plantao_leituras,
+                           plantao_lido=plantao_lido,
                            vigilancia_pendente=vigilancia_pendente,
                            atividade=atividade, hoje_iso=hoje_str,
                            data_extenso=_data_extenso(agora),

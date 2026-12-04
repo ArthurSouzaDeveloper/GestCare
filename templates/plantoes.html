@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block titulo %}Passagem de plantão{% endblock %}
+
+{% block conteudo %}
+<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;gap:1rem;flex-wrap:wrap">
+  <div>
+    <h1 class="titulo-pagina">Passagem de plantão</h1>
+    <p class="subtitulo" style="margin-bottom:0">
+      {{ plantoes|length }} passagem{{ 'ns' if plantoes|length != 1 }} registrada{{ 's' if plantoes|length != 1 }}
+    </p>
+  </div>
+  {% if pode('passar_plantao') %}
+  <a class="botao botao-primario" href="{{ url_for('novo_plantao') }}">Escrever passagem</a>
+  {% endif %}
+</div>
+
+<div class="secao">
+  {% if plantoes %}
+  <ul class="med-lista">
+    {% for p in plantoes %}
+    <li class="med-item">
+      <div>
+        <strong>{{ TURNOS.get(p.turno, p.turno) }} · {{ p.data_ref|data_br }}</strong>
+        {% if p.cancelada_em %}<span class="selo">Cancelada</span>{% endif %}
+        <p class="med-instrucao">
+          {{ p.registrado_por_nome or 'Equipe' }}
+          · {{ p.leituras }} leitura{{ 's' if p.leituras != 1 }} confirmada{{ 's' if p.leituras != 1 }}
+        </p>
+        <p class="txt-meta">{{ p.texto|truncate(140) }}</p>
+      </div>
+      <div class="med-acoes">
+        <a class="botao botao-secundario botao-pequeno"
+           href="{{ url_for('detalhe_plantao', plantao_id=p.id) }}">Ver</a>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="txt-meta">Nenhuma passagem de plantão registrada ainda.</p>
+  {% endif %}
+</div>
+{% endblock %}

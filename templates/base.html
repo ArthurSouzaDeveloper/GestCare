@@ -20,7 +20,8 @@
 #}
 {% set _registros = [('visao_exames', 'Exames', 'microscope'), ('visao_visitas', 'Visitas', 'users'),
                      ('visao_evolucoes', 'Evoluções', 'clipboard-list'), ('visao_medicamentos', 'Medicamentos', 'pill'),
-                     ('listar_ocorrencias', 'Ocorrências', 'alert-triangle')] %}
+                     ('listar_ocorrencias', 'Ocorrências', 'alert-triangle'),
+                     ('listar_plantoes', 'Passagem de plantão', 'clipboard-list')] %}
 {% if perfil == 'superadmin' %}
   {% set destinos = [('listar_casas', 'Casas', 'building-community')] %}
   {% set _grupos = [('Suporte', destinos)] %}
