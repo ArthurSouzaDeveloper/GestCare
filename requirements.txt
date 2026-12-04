@@ -3,3 +3,6 @@ bcrypt==5.0.0
 waitress==3.0.0
 pywebpush==2.3.0
 apscheduler==3.11.2
+# Criptografia dos CPFs gravados no banco (cripto.py). Já vinha instalada
+# junto com o pywebpush; agora é um pedido explícito do sistema.
+cryptography>=42.0

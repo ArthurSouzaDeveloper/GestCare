@@ -18,9 +18,18 @@ from py_vapid import Vapid01 as Vapid
 from pywebpush import webpush, WebPushException
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from apscheduler.schedulers.background import BackgroundScheduler
+from werkzeug.middleware.proxy_fix import ProxyFix
 import verificacao_identidade as vid
+import cripto
 
 app = Flask(__name__)
+
+# O GestCare roda atrás do nginx, que é quem fala https com o navegador. Sem
+# isto o Flask acha que toda visita é http e vinda do próprio servidor: os
+# endereços gerados saem errados, o log registra 127.0.0.1 no lugar do IP de
+# quem acessou e o limite de tentativas de login passa a valer para todo mundo
+# junto. O nginx de exemplo (deploy/nginx-gestcare.conf) envia os dois cabeçalhos.
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
 _secret = os.environ.get('GESTCARE_SECRET_KEY', '')
 if not _secret:
@@ -32,7 +41,11 @@ app.secret_key = _secret
 # Cookies de sessão seguros
 app.config['SESSION_COOKIE_HTTPONLY'] = True
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
-app.config['SESSION_COOKIE_SECURE'] = bool(os.environ.get('HTTPS', ''))
+# Com o site em https (GESTCARE_HTTPS=1 no serviço), o cookie de sessão só
+# viaja por conexão protegida. Sem isso, quem estiver na mesma rede wi-fi pode
+# copiar o cookie e entrar como a pessoa.
+HTTPS_OBRIGATORIO = os.environ.get('GESTCARE_HTTPS', '').strip().lower() in ('1', 'true', 'sim', 'on')
+app.config['SESSION_COOKIE_SECURE'] = HTTPS_OBRIGATORIO or bool(os.environ.get('HTTPS', ''))
 app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024  # 16 MB máximo por upload
 
 from logger import setup_logger, registrar_hooks
@@ -58,6 +71,21 @@ def _validar_csrf():
     return True
 
 app.jinja_env.globals['csrf_token'] = _gerar_csrf_token
+
+@app.before_request
+def exigir_https():
+    """Com GESTCARE_HTTPS=1, quem chegar por http é levado para https.
+
+    Vale para páginas abertas no navegador. Pedidos de dados (POST, JSON) não
+    são redirecionados: seria pedir para o navegador reenviar o formulário por
+    outro caminho, então respondem com um aviso claro.
+    """
+    if not HTTPS_OBRIGATORIO or request.is_secure:
+        return None
+    if request.method in ('GET', 'HEAD'):
+        return redirect(request.url.replace('http://', 'https://', 1), code=301)
+    return 'Este endereço só aceita conexão segura (https).', 400
+
 
 ROTAS_SEM_CSRF = {'/push/inscrever', '/push/desinscrever'}
 
@@ -123,12 +151,35 @@ def erro_interno(e):
     log.error('erro_500', extra={'gc_action': 'error_500', 'gc_path': request.path})
     return render_template('erro.html', codigo=500, mensagem='Erro interno. Tente novamente em instantes.'), 500
 
+# Conteúdo permitido na página: tudo vem do próprio site. Se alguém conseguisse
+# injetar um endereço de fora (script, imagem, formulário), o navegador recusa.
+# 'unsafe-inline' é necessário porque as telas do GestCare usam estilo e script
+# escritos dentro do próprio HTML.
+CSP = ("default-src 'self'; "
+       "script-src 'self' 'unsafe-inline'; "
+       "style-src 'self' 'unsafe-inline'; "
+       "img-src 'self' data: blob:; "
+       "font-src 'self' data:; "
+       "connect-src 'self'; "
+       "media-src 'self' blob:; "
+       "object-src 'none'; "
+       "base-uri 'self'; "
+       "form-action 'self'; "
+       "frame-ancestors 'none'")
+
+
 @app.after_request
 def adicionar_headers_seguranca(response):
     response.headers['X-Frame-Options'] = 'DENY'
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin'
     response.headers['Permissions-Policy'] = 'geolocation=(), microphone=(), camera=()'
+    response.headers.setdefault('Content-Security-Policy', CSP)
+    # Páginas com dados de residente nunca ficam guardadas no cache do
+    # navegador: num computador compartilhado, o botão "voltar" mostraria a
+    # tela de quem usou antes, mesmo depois de sair.
+    if not request.path.startswith('/static/'):
+        response.headers.setdefault('Cache-Control', 'private, no-store')
     if not app.debug:
         response.headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains'
     return response
@@ -316,10 +367,29 @@ def iniciar_agendador():
     _agendador.start()
     atexit.register(lambda: _agendador.shutdown(wait=False))
 
+def _texto_do_banco(bruto):
+    """Todo texto que sai do banco passa por aqui.
+
+    Valores gravados cifrados (enc1:...) voltam legíveis; o resto volta igual.
+    É por isso que nenhuma tela precisou mudar com a criptografia: a troca
+    acontece num único ponto, na saída do banco.
+    """
+    texto = bruto.decode('utf-8')
+    if texto.startswith(cripto.PREFIXO):
+        return cripto.decifrar(texto, DB_PATH)
+    return texto
+
+
+def cifrar_sensivel(valor):
+    """Prepara um CPF/RG para ser gravado. Use em todo INSERT/UPDATE desses campos."""
+    return cripto.cifrar(valor, DB_PATH)
+
+
 @contextmanager
 def get_db():
     conn = sqlite3.connect(DB_PATH, timeout=10)
     conn.row_factory = sqlite3.Row
+    conn.text_factory = _texto_do_banco
     conn.execute("PRAGMA foreign_keys = ON")
     try:
         yield conn
@@ -1061,6 +1131,32 @@ def init_db():
         conexao.close()
     except sqlite3.Error:
         logging.getLogger('gestcare.db').warning('wal_indisponivel')
+
+    # Criptografia dos dados sensíveis: cria a chave na primeira vez e converte
+    # o que ficou em texto puro de versões anteriores. Rodar de novo não repete.
+    cripto.obter_chave(DB_PATH, criar=True)
+    with get_db() as conn:
+        cripto.cifrar_existentes(conn, DB_PATH)
+    proteger_arquivos()
+
+
+def proteger_arquivos():
+    """Fecha o banco e as fotos para outras contas do servidor.
+
+    O arquivo do banco e as fotos de documento ficavam legíveis por qualquer
+    usuário do sistema operacional. Passam a ser só do dono (o serviço).
+    """
+    for pasta in (os.path.dirname(DB_PATH), UPLOAD_FOLDER, IDENTIDADE_FOLDER):
+        try:
+            os.chmod(pasta, 0o700)
+        except OSError:
+            pass
+    for arquivo in (DB_PATH, DB_PATH + '-wal', DB_PATH + '-shm'):
+        try:
+            if os.path.exists(arquivo):
+                os.chmod(arquivo, 0o600)
+        except OSError:
+            pass
 
 
 def calcular_idade(data_nasc_str):
@@ -1957,7 +2053,7 @@ def _processar_cadastro_responsavel(casas=None, casa_preselecionar=None):
                 cursor = conn.execute('''
                     INSERT INTO usuarios (nome, email, senha, perfil, cpf, casa_id)
                     VALUES (?, ?, ?, 'responsavel', ?, ?)
-                ''', (nome, email, hash_senha(senha), cpf, casa_id))
+                ''', (nome, email, hash_senha(senha), cifrar_sensivel(cpf), casa_id))
                 usuario_id = cursor.lastrowid
                 # Mesma transação: não existe conta de responsável sem o aceite registrado.
                 registrar_aceite(conn, usuario_id, casa['id'], 'responsavel', 'cadastro')
@@ -1999,11 +2095,18 @@ def vincular_idoso():
             return render_template('responsavel_vincular.html')
 
         with get_db() as conn:
-            paciente = conn.execute('''
-                SELECT * FROM pacientes WHERE ativo = 1 AND casa_id = ?
-                  AND (REPLACE(REPLACE(REPLACE(cpf,'.',''),'-',''),' ','') = ?
-                       OR REPLACE(REPLACE(REPLACE(rg,'.',''),'-',''),' ','') = ?)
-            ''', (casa_id_atual(), documento, documento)).fetchone()
+            # O CPF e o RG ficam cifrados no banco, então a comparação não pode
+            # ser feita pelo SQL. A casa tem poucas dezenas de residentes: o
+            # sistema lê os da casa e compara aqui, com os números já legíveis.
+            paciente = None
+            for candidato in conn.execute(
+                'SELECT * FROM pacientes WHERE ativo = 1 AND casa_id = ?',
+                (casa_id_atual(),)
+            ).fetchall():
+                if documento in (_normalizar_documento(candidato['cpf']),
+                                 _normalizar_documento(candidato['rg'])):
+                    paciente = candidato
+                    break
 
             if not paciente:
                 flash('Nenhum idoso encontrado com este CPF/RG. Confira o documento e tente novamente.', 'erro')
@@ -2583,7 +2686,8 @@ def novo_usuario():
                     'INSERT INTO usuarios (nome, email, senha, perfil, paciente_id, cpf, casa_id) '
                     'VALUES (?, ?, ?, ?, ?, ?, ?)',
                     (dados['nome'], dados['email'], hash_senha(dados['senha']), dados['perfil'],
-                     dados['paciente_id'], (dados['cpf'] or None) if dados['perfil'] == 'responsavel' else None,
+                     dados['paciente_id'],
+                     cifrar_sensivel((dados['cpf'] or None) if dados['perfil'] == 'responsavel' else None),
                      casa_id_atual())
                 )
             except sqlite3.IntegrityError:
@@ -2632,11 +2736,14 @@ def editar_usuario(usuario_id):
                 return redirect(url_for('listar_usuarios'))
 
             sets = ', '.join(f'{campo} = ?' for campo in novos)
+            # A comparação acima usou o CPF legível; o que vai para o banco é cifrado.
+            valores = [cifrar_sensivel(v) if campo == 'cpf' else v
+                       for campo, v in novos.items()]
             try:
                 conn.execute(
                     f"UPDATE usuarios SET {sets}, senha_provisoria_em = NULL, "
                     f"atualizado_em = datetime('now') WHERE id = ? AND casa_id = ?",
-                    (*novos.values(), usuario_id, casa_id_atual())
+                    (*valores, usuario_id, casa_id_atual())
                 )
             except sqlite3.IntegrityError:
                 flash('Este e-mail já está em uso por outra conta.', 'erro')
@@ -2976,7 +3083,7 @@ def novo_paciente():
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ''', (
                 dados.get('nome'), dados.get('data_nascimento'), dados.get('sexo'),
-                cpf, dados.get('rg'), dados.get('telefone'),
+                cifrar_sensivel(cpf), cifrar_sensivel(dados.get('rg')), dados.get('telefone'),
                 dados.get('quarto'), dados.get('contato_emergencia_nome'),
                 dados.get('contato_emergencia_telefone'),
                 dados.get('contato_emergencia_parentesco'), dados.get('observacoes'),
@@ -3248,7 +3355,7 @@ def editar_paciente(paciente_id):
                 WHERE id = ?
             ''', (
                 dados.get('nome'), dados.get('data_nascimento'), dados.get('sexo'),
-                cpf, dados.get('rg'), dados.get('telefone'),
+                cifrar_sensivel(cpf), cifrar_sensivel(dados.get('rg')), dados.get('telefone'),
                 dados.get('quarto'), dados.get('contato_emergencia_nome'),
                 dados.get('contato_emergencia_telefone'),
                 dados.get('contato_emergencia_parentesco'),
@@ -4923,7 +5030,8 @@ def novo_contrato(paciente_id):
                 'INSERT INTO contratos (casa_id, paciente_id, responsavel_nome, responsavel_cpf, '
                 'responsavel_telefone, valor_mensal, dia_vencimento, data_inicio, observacoes, '
                 'criado_por_id) VALUES (?,?,?,?,?,?,?,?,?,?)',
-                (casa_id_atual(), paciente_id, dados['responsavel_nome'], dados['responsavel_cpf'] or None,
+                (casa_id_atual(), paciente_id, dados['responsavel_nome'],
+                 cifrar_sensivel(dados['responsavel_cpf'] or None),
                  dados['responsavel_telefone'] or None, dados['valor_mensal'], dados['dia_vencimento'],
                  dados['data_inicio'], dados['observacoes'] or None, session.get('usuario_id')))
             registrar_historico(conn, 'criou', 'contrato', cur.lastrowid, paciente_id,
@@ -4959,7 +5067,7 @@ def editar_contrato(contrato_id):
             conn.execute(
                 'UPDATE contratos SET responsavel_nome=?, responsavel_cpf=?, responsavel_telefone=?, '
                 'valor_mensal=?, dia_vencimento=?, data_inicio=?, observacoes=? WHERE id=? AND casa_id=?',
-                (dados['responsavel_nome'], dados['responsavel_cpf'] or None,
+                (dados['responsavel_nome'], cifrar_sensivel(dados['responsavel_cpf'] or None),
                  dados['responsavel_telefone'] or None, dados['valor_mensal'], dados['dia_vencimento'],
                  dados['data_inicio'], dados['observacoes'] or None, contrato_id, casa_id_atual()))
             conn.commit()
@@ -5939,8 +6047,9 @@ def _criar_verificacao(conn, tipo_pessoa, pessoa, consentimento_id,
              cpf_ocr_status, cpf_confere, resultado_facial, distancia_facial, motor, enviado_por)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ''', (casa_id_atual(), tipo_pessoa, pessoa['id'], consentimento_id, foto_documento,
-          foto_rosto, 1 if presencial else 0, pessoa.get('cpf'),
-          analise['cpf_cadastro_valido'], analise['cpf_documento'], analise['cpf_ocr_status'],
+          foto_rosto, 1 if presencial else 0, cifrar_sensivel(pessoa.get('cpf')),
+          analise['cpf_cadastro_valido'], cifrar_sensivel(analise['cpf_documento']),
+          analise['cpf_ocr_status'],
           analise['cpf_confere'], analise['resultado_facial'], analise['distancia_facial'],
           analise['motor'], session.get('usuario_id')))
     verificacao_id = cur.lastrowid
