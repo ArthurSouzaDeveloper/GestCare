@@ -1,0 +1,12 @@
+# Dispara o backup todos os dias às 3h da manhã. Se o servidor estiver
+# desligado na hora, o backup roda assim que ele voltar (Persistent=true).
+[Unit]
+Description=Backup diário do GestCare
+
+[Timer]
+OnCalendar=*-*-* 03:00:00
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target
