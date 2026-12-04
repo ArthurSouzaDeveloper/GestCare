@@ -956,6 +956,33 @@ def init_db():
         # Parâmetros da conta, um por casa. Começam com os números do art. 16,
         # II da RDC 502/2021 (1 cuidador para cada 20, 10 e 6 residentes dos
         # graus I, II e III), e a casa pode mudar.
+        # ── Documentos com validade ───────────────────────────────────────
+        # Alvará, AVCB, laudo, contrato, carteirinha: papel que vence. O
+        # sistema guarda o arquivo no mesmo lugar protegido dos documentos de
+        # identidade, avisa quando a data chega e NUNCA apaga o arquivo por
+        # conta própria — excluir é reversível e pede motivo.
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS documentos (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                casa_id INTEGER NOT NULL,
+                escopo TEXT NOT NULL CHECK (escopo IN ('casa', 'residente')),
+                paciente_id INTEGER,
+                tipo TEXT NOT NULL,
+                descricao TEXT,
+                arquivo_nome TEXT,
+                arquivo_original TEXT,
+                emitido_em TEXT,
+                vence_em TEXT,
+                excluido_em TEXT,
+                excluido_motivo TEXT,
+                enviado_por_id INTEGER,
+                enviado_por_nome TEXT,
+                criado_em TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+                FOREIGN KEY (paciente_id) REFERENCES pacientes(id)
+            )
+        ''')
+        cursor.execute('CREATE INDEX IF NOT EXISTS idx_documentos_casa '
+                       'ON documentos (casa_id, vence_em)')
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS parametros_equipe (
                 casa_id INTEGER PRIMARY KEY,
@@ -3510,6 +3537,246 @@ def cancelar_ocorrencia(ocorrencia_id):
 
 
 # ============================================================================
+# DOCUMENTOS COM VALIDADE
+# ============================================================================
+# Papel que vence: alvará, AVCB, laudo, contrato, carteirinha. O arquivo fica
+# no mesmo lugar protegido dos documentos de identidade e só é servido a quem
+# é da casa. O sistema avisa quando a data chega; ele nunca renova, nunca
+# apaga sozinho e nunca diz que a casa está em dia.
+
+TIPOS_DOCUMENTO_CASA = {
+    'alvara': 'Alvará de funcionamento',
+    'vigilancia': 'Licença da vigilância sanitária',
+    'bombeiros': 'Auto de vistoria do corpo de bombeiros (AVCB)',
+    'rt': 'Documento do responsável técnico',
+    'dedetizacao': 'Controle de pragas',
+    'limpeza_caixa': 'Limpeza da caixa d\'água',
+    'seguro': 'Seguro',
+    'outro': 'Outro documento da casa',
+}
+TIPOS_DOCUMENTO_RESIDENTE = {
+    'contrato': 'Contrato de prestação de serviço',
+    'identidade': 'Documento de identidade',
+    'plano': 'Carteirinha do plano de saúde',
+    'laudo': 'Laudo ou relatório médico',
+    'receita': 'Receita de uso contínuo',
+    'interdicao': 'Documento de curatela ou interdição',
+    'outro': 'Outro documento do residente',
+}
+app.jinja_env.globals['TIPOS_DOCUMENTO_CASA'] = TIPOS_DOCUMENTO_CASA
+app.jinja_env.globals['TIPOS_DOCUMENTO_RESIDENTE'] = TIPOS_DOCUMENTO_RESIDENTE
+AVISO_VENCIMENTO_DIAS = 30
+
+
+def _nome_tipo_documento(d):
+    tabela = TIPOS_DOCUMENTO_CASA if d['escopo'] == 'casa' else TIPOS_DOCUMENTO_RESIDENTE
+    return tabela.get(d['tipo'], d['tipo'])
+
+
+def _situacao_documento(vence_em, hoje=None):
+    """(chave, texto) da validade. Sem data de validade o sistema não inventa
+    uma: ele diz que não há data."""
+    if not vence_em:
+        return 'sem_data', 'Sem data de validade'
+    hoje = hoje or date.today()
+    try:
+        dia = date.fromisoformat(vence_em[:10])
+    except ValueError:
+        return 'sem_data', 'Sem data de validade'
+    dias = (dia - hoje).days
+    if dias < 0:
+        return 'vencido', f'Venceu há {-dias} dia{"s" if dias != -1 else ""}'
+    if dias == 0:
+        return 'vence_hoje', 'Vence hoje'
+    if dias <= AVISO_VENCIMENTO_DIAS:
+        return 'vence_perto', f'Vence em {dias} dia{"s" if dias != 1 else ""}'
+    return 'em_dia', f'Vence em {dia.strftime("%d/%m/%Y")}'
+
+
+def _documentos(conn, casa, escopo=None, incluir_excluidos=False):
+    where, params = ['d.casa_id = ?'], [casa]
+    if escopo in ('casa', 'residente'):
+        where.append('d.escopo = ?'); params.append(escopo)
+    if not incluir_excluidos:
+        where.append('d.excluido_em IS NULL')
+    linhas = conn.execute(
+        f'SELECT d.*, p.nome AS paciente_nome FROM documentos d '
+        'LEFT JOIN pacientes p ON p.id = d.paciente_id '
+        f'WHERE {" AND ".join(where)} '
+        "ORDER BY CASE WHEN d.vence_em IS NULL OR d.vence_em = '' THEN 1 ELSE 0 END, "
+        'd.vence_em, d.id DESC', params).fetchall()
+    saida = []
+    for d in linhas:
+        item = dict(d)
+        item['situacao'], item['situacao_texto'] = _situacao_documento(d['vence_em'])
+        item['tipo_nome'] = _nome_tipo_documento(d)
+        saida.append(item)
+    return saida
+
+
+def _documentos_a_vencer(conn, casa, limite=None):
+    """Os que já venceram ou vencem nos próximos 30 dias, do mais urgente
+    para o menos. Só leitura, para o painel Hoje."""
+    itens = [d for d in _documentos(conn, casa)
+             if d['situacao'] in ('vencido', 'vence_hoje', 'vence_perto')]
+    return itens[:limite] if limite else itens
+
+
+@app.route('/documentos')
+@login_obrigatorio
+@apenas_equipe
+@exige('administrar_casa')
+def listar_documentos():
+    escopo = request.args.get('escopo', '')
+    casa = casa_id_atual()
+    with get_db() as conn:
+        documentos = _documentos(conn, casa, escopo, incluir_excluidos=True)
+        pacientes = _pacientes_da_casa(conn)
+    vivos = [d for d in documentos if not d['excluido_em']]
+    return render_template('documentos.html', documentos=documentos, pacientes=pacientes,
+                           escopo=escopo,
+                           vencidos=sum(1 for d in vivos if d['situacao'] == 'vencido'),
+                           perto=sum(1 for d in vivos
+                                     if d['situacao'] in ('vence_hoje', 'vence_perto')))
+
+
+@app.route('/documentos/novo', methods=['POST'])
+@login_obrigatorio
+@apenas_equipe
+@exige('administrar_casa')
+def novo_documento():
+    f = request.form
+    escopo = f.get('escopo', '')
+    tipo = f.get('tipo', '')
+    paciente_id = f.get('paciente_id', type=int)
+    descricao = f.get('descricao', '').strip()[:200]
+    emitido_em = f.get('emitido_em', '').strip()[:10]
+    vence_em = f.get('vence_em', '').strip()[:10]
+    voltar = url_for('listar_documentos', escopo=escopo if escopo in ('casa', 'residente') else None)
+    tabela = TIPOS_DOCUMENTO_CASA if escopo == 'casa' else TIPOS_DOCUMENTO_RESIDENTE
+    if escopo not in ('casa', 'residente') or tipo not in tabela:
+        flash('Escolha de quem é o documento e o tipo.', 'erro')
+        return redirect(voltar)
+    if emitido_em and vence_em and vence_em < emitido_em:
+        flash('A validade não pode ser anterior à emissão.', 'erro')
+        return redirect(voltar)
+    with get_db() as conn:
+        if escopo == 'residente':
+            paciente = buscar_paciente_da_casa(conn, paciente_id) if paciente_id else None
+            if not paciente:
+                flash('Escolha o residente.', 'erro')
+                return redirect(voltar)
+        else:
+            paciente_id = None
+        arquivo = request.files.get('arquivo')
+        nome_salvo = salvar_arquivo_exame(arquivo) if arquivo and arquivo.filename else None
+        if arquivo and arquivo.filename and not nome_salvo:
+            flash('O arquivo precisa ser PDF, PNG, JPG ou WEBP.', 'erro')
+            return redirect(voltar)
+        cur = conn.execute(
+            'INSERT INTO documentos (casa_id, escopo, paciente_id, tipo, descricao, arquivo_nome, '
+            'arquivo_original, emitido_em, vence_em, enviado_por_id, enviado_por_nome) '
+            'VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+            (casa_id_atual(), escopo, paciente_id, tipo, descricao or None, nome_salvo,
+             (arquivo.filename[:120] if arquivo and arquivo.filename else None),
+             emitido_em or None, vence_em or None,
+             session.get('usuario_id'), session.get('usuario_nome')))
+        registrar_historico(conn, 'guardou um documento', 'documento', cur.lastrowid, paciente_id,
+                            detalhe=tabela[tipo])
+        conn.commit()
+    flash('Documento guardado.', 'sucesso')
+    return redirect(voltar)
+
+
+@app.route('/documento/<int:documento_id>/validade', methods=['POST'])
+@login_obrigatorio
+@apenas_equipe
+@exige('administrar_casa')
+def atualizar_validade_documento(documento_id):
+    """Renovou o papel? A casa registra a nova validade. O documento antigo
+    não é apagado: a data anterior fica no histórico."""
+    vence_em = request.form.get('vence_em', '').strip()[:10]
+    with get_db() as conn:
+        d = conn.execute('SELECT * FROM documentos WHERE id = ? AND casa_id = ?',
+                         (documento_id, casa_id_atual())).fetchone()
+        if not d:
+            flash('Documento não encontrado.', 'erro')
+            return redirect(url_for('listar_documentos'))
+        if not vence_em:
+            flash('Diga a nova data de validade.', 'erro')
+            return redirect(url_for('listar_documentos'))
+        registrar_historico(conn, 'mudou a validade', 'documento', documento_id,
+                            d['paciente_id'], antes={'vence_em': d['vence_em']},
+                            detalhe=f'{d["vence_em"] or "sem data"} → {vence_em}')
+        conn.execute('UPDATE documentos SET vence_em = ? WHERE id = ? AND casa_id = ?',
+                     (vence_em, documento_id, casa_id_atual()))
+        conn.commit()
+    flash('Validade atualizada.', 'sucesso')
+    return redirect(url_for('listar_documentos'))
+
+
+@app.route('/documento/<int:documento_id>/excluir', methods=['POST'])
+@login_obrigatorio
+@apenas_equipe
+@exige('administrar_casa')
+def excluir_documento(documento_id):
+    """Tira o documento da lista, com motivo. O arquivo continua guardado e a
+    exclusão é reversível."""
+    motivo = request.form.get('motivo', '').strip()
+    with get_db() as conn:
+        d = conn.execute('SELECT * FROM documentos WHERE id = ? AND casa_id = ?',
+                         (documento_id, casa_id_atual())).fetchone()
+        if not d:
+            flash('Documento não encontrado.', 'erro')
+            return redirect(url_for('listar_documentos'))
+        if not motivo:
+            flash('Diga o motivo de excluir o documento.', 'erro')
+            return redirect(url_for('listar_documentos'))
+        if not d['excluido_em']:
+            registrar_historico(conn, 'excluiu', 'documento', documento_id, d['paciente_id'],
+                                antes=d, detalhe=motivo)
+            conn.execute("UPDATE documentos SET excluido_em = datetime('now', 'localtime'), "
+                         'excluido_motivo = ? WHERE id = ? AND casa_id = ?',
+                         (motivo[:200], documento_id, casa_id_atual()))
+            conn.commit()
+    flash('Documento excluído. O arquivo continua guardado e dá para restaurar.', 'sucesso')
+    return redirect(url_for('listar_documentos'))
+
+
+@app.route('/documento/<int:documento_id>/restaurar', methods=['POST'])
+@login_obrigatorio
+@apenas_equipe
+@exige('administrar_casa')
+def restaurar_documento(documento_id):
+    with get_db() as conn:
+        d = conn.execute('SELECT * FROM documentos WHERE id = ? AND casa_id = ?',
+                         (documento_id, casa_id_atual())).fetchone()
+        if d and d['excluido_em']:
+            conn.execute('UPDATE documentos SET excluido_em = NULL, excluido_motivo = NULL '
+                         'WHERE id = ? AND casa_id = ?', (documento_id, casa_id_atual()))
+            registrar_historico(conn, 'restaurou', 'documento', documento_id, d['paciente_id'])
+            conn.commit()
+            flash('Documento restaurado.', 'sucesso')
+    return redirect(url_for('listar_documentos'))
+
+
+@app.route('/documento/<int:documento_id>/arquivo')
+@login_obrigatorio
+@apenas_equipe
+@exige('administrar_casa')
+def arquivo_documento(documento_id):
+    """Serve o arquivo só para a administração da casa dona dele."""
+    with get_db() as conn:
+        d = conn.execute('SELECT arquivo_nome FROM documentos WHERE id = ? AND casa_id = ?',
+                         (documento_id, casa_id_atual())).fetchone()
+    if not d or not d['arquivo_nome']:
+        log.warning('acesso_negado_documento', extra={'gc_action': 'servir_documento',
+                    'gc_user_id': session.get('usuario_id')})
+        return 'Acesso negado.', 403
+    return send_from_directory(UPLOAD_FOLDER, d['arquivo_nome'])
+
+
+# ============================================================================
 # GRAU DE DEPENDÊNCIA E CONTA DE CUIDADORES
 # ============================================================================
 # O grau é SEMPRE uma avaliação de gente: a equipe decide e o sistema guarda,
@@ -5782,6 +6049,12 @@ def hoje():
             'SELECT COUNT(*) FROM ocorrencias WHERE casa_id = ? AND vigilancia_devida = 1 '
             'AND vigilancia_comunicada_em IS NULL AND cancelada_em IS NULL', (casa,)).fetchone()[0]
         plantao, plantao_leituras, plantao_lido = _plantao_do_turno(conn, casa)
+        documentos_vencendo = []
+        if pode('administrar_casa'):
+            documentos_vencendo = _documentos_a_vencer(conn, casa, limite=5)
+            documentos_vencendo_total = len(_documentos_a_vencer(conn, casa))
+        else:
+            documentos_vencendo_total = 0
         atrasos_financeiro, atrasos_valor = [], 0
         if pode('gerir_financeiro'):
             atrasos_financeiro = _em_atraso(conn, limite=5)
@@ -5847,6 +6120,8 @@ def hoje():
                            atrasos_financeiro=atrasos_financeiro, atrasos_valor=atrasos_valor,
                            ocorrencias_recentes=ocorrencias_recentes,
                            plantao=plantao, plantao_leituras=plantao_leituras,
+                           documentos_vencendo=documentos_vencendo,
+                           documentos_vencendo_total=documentos_vencendo_total,
                            plantao_lido=plantao_lido,
                            vigilancia_pendente=vigilancia_pendente,
                            atividade=atividade, hoje_iso=hoje_str,

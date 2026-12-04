@@ -5,7 +5,7 @@
 {% block conteudo %}
 {% set pct = ((doses_registradas / doses_previstas) * 100) | round | int if doses_previstas else 0 %}
 {% set total_cuidado = total_atrasadas + antibioticos|length + ocorrencias_recentes|length %}
-{% set total_admin = exames_pendentes + identidades_pendentes + atrasos_financeiro|length + vigilancia_pendente %}
+{% set total_admin = exames_pendentes + identidades_pendentes + atrasos_financeiro|length + vigilancia_pendente + documentos_vencendo|length %}
 
 <div class="pagina-cabecalho">
   <div class="pagina-cabecalho-texto">
@@ -260,9 +260,28 @@
       </div>
       {% endif %}
 
-      {% if exames_espera or identidades_pendentes %}
+      {% if exames_espera or identidades_pendentes or documentos_vencendo %}
       <div class="pend-grupo pend-grupo-baixa">
         <ul class="pend-lista">
+          {% for d in documentos_vencendo %}
+          <li class="pend-item">
+            <span class="pend-hora-icone"><svg class="ti" aria-hidden="true"><use href="#ti-file-text"/></svg></span>
+            <span class="pend-corpo">
+              <span class="pend-titulo"><a href="{{ url_for('listar_documentos') }}">{{ d.tipo_nome }}</a></span>
+              <span class="pend-sub">{{ d.paciente_nome or 'Documento da casa' }} · {{ d.situacao_texto }}</span>
+            </span>
+            <span class="pend-lado">
+              {% if d.situacao == 'vencido' %}<span class="selo selo-critico">Vencido</span>
+              {% else %}<span class="selo selo-atencao">Vence logo</span>{% endif %}
+            </span>
+          </li>
+          {% endfor %}
+          {% if documentos_vencendo_total > documentos_vencendo|length %}
+          <li class="pend-item">
+            <span class="pend-corpo"><a href="{{ url_for('listar_documentos') }}">Ver todos os documentos a vencer
+              ({{ documentos_vencendo_total }})</a></span>
+          </li>
+          {% endif %}
           {% if identidades_pendentes %}
           <li class="pend-item">
             <span class="pend-hora-icone"><svg class="ti" aria-hidden="true"><use href="#ti-id"/></svg></span>
