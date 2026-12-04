@@ -8,7 +8,6 @@
 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1.5rem">
   <div>
     <h1 class="titulo-pagina">{{ 'Editar usuário' if editando else 'Novo Usuário' }}</h1>
-    <p class="subtitulo">{{ 'Altere os dados de acesso de ' ~ usuario.nome if editando else 'Cadastre um novo acesso ao sistema' }}</p>
   </div>
   <a href="{{ url_for('listar_usuarios') }}" class="botao botao-secundario">← Voltar</a>
 </div>
