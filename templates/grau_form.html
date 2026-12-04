@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block titulo %}Grau de dependência{% endblock %}
+
+{% block conteudo %}
+<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1.5rem;gap:1rem;flex-wrap:wrap">
+  <div>
+    <h1 class="titulo-pagina">Grau de dependência</h1>
+    <p class="subtitulo" style="margin-bottom:0">{{ paciente.nome }}</p>
+  </div>
+  <a href="{{ url_for('detalhe_paciente', paciente_id=paciente.id) }}" class="botao botao-secundario">← Voltar</a>
+</div>
+
+<div class="secao secao-estreita">
+  <form method="POST">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="form-grupo">
+      <label class="form-label" for="grau">Grau avaliado pela equipe <span class="form-obrigatorio">*</span></label>
+      <select class="form-select" id="grau" name="grau" required>
+        <option value="">Escolha</option>
+        {% for chave, texto in GRAUS_DEPENDENCIA.items() %}
+        <option value="{{ chave }}" {{ 'selected' if paciente.grau_dependencia == chave }}>{{ texto }}</option>
+        {% endfor %}
+      </select>
+      <p class="txt-meta">A avaliação é da equipe. O sistema não deduz grau de ninguém a partir
+        de remédio, idade ou diagnóstico.</p>
+    </div>
+    <div class="form-grupo">
+      <label class="form-label" for="observacao">Observação</label>
+      <textarea class="form-input" id="observacao" name="observacao" rows="3" maxlength="500"></textarea>
+    </div>
+    <div class="form-botoes" style="margin-top:1.5rem">
+      <button type="submit" class="botao botao-primario">Registrar a avaliação</button>
+      <a href="{{ url_for('detalhe_paciente', paciente_id=paciente.id) }}" class="botao botao-secundario">Cancelar</a>
+    </div>
+  </form>
+</div>
+
+<div class="secao secao-estreita">
+  <h2 class="secao-titulo">Avaliações anteriores</h2>
+  {% if avaliacoes %}
+  <ul class="med-lista">
+    {% for a in avaliacoes %}
+    <li class="med-item">
+      <div>
+        <strong>{{ a.grau_antes or 'Sem grau' }} → Grau {{ a.grau_depois }}</strong>
+        <p class="txt-meta">{{ a.quando|data_br }} · {{ a.quem_nome or 'Equipe' }}</p>
+        {% if a.observacao %}<p class="txt-meta">{{ a.observacao }}</p>{% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="txt-meta">Nenhuma avaliação registrada ainda.</p>
+  {% endif %}
+</div>
+{% endblock %}

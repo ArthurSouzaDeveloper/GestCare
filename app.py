@@ -928,6 +928,45 @@ def init_db():
             cursor.execute('ALTER TABLE pacientes ADD COLUMN leito_id INTEGER')
             colunas_pac.append('leito_id')
 
+        # ── Grau de dependência e conta de cuidadores ─────────────────────
+        # O grau é uma avaliação de pessoa, feita por quem cuida: o sistema
+        # não deduz nem calcula grau nenhum a partir de remédio, idade ou
+        # diagnóstico. Ele guarda o que a equipe avaliou, com autoria e
+        # histórico, e usa só para CONTAR quantos cuidadores a casa precisa
+        # pelos parâmetros que ela mesma confirma.
+        if 'grau_dependencia' not in colunas_pac:
+            cursor.execute('ALTER TABLE pacientes ADD COLUMN grau_dependencia TEXT')
+            colunas_pac.append('grau_dependencia')
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS avaliacoes_grau (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                casa_id INTEGER NOT NULL,
+                paciente_id INTEGER NOT NULL,
+                grau_antes TEXT,
+                grau_depois TEXT,
+                observacao TEXT,
+                quem_id INTEGER,
+                quem_nome TEXT,
+                quando TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+                FOREIGN KEY (paciente_id) REFERENCES pacientes(id)
+            )
+        ''')
+        cursor.execute('CREATE INDEX IF NOT EXISTS idx_avaliacoes_grau_paciente '
+                       'ON avaliacoes_grau (paciente_id, quando)')
+        # Parâmetros da conta, um por casa. Começam com os números do art. 16,
+        # II da RDC 502/2021 (1 cuidador para cada 20, 10 e 6 residentes dos
+        # graus I, II e III), e a casa pode mudar.
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS parametros_equipe (
+                casa_id INTEGER PRIMARY KEY,
+                por_cuidador_i INTEGER NOT NULL DEFAULT 20,
+                por_cuidador_ii INTEGER NOT NULL DEFAULT 10,
+                por_cuidador_iii INTEGER NOT NULL DEFAULT 6,
+                atualizado_em TEXT,
+                atualizado_por TEXT
+            )
+        ''')
+
         # Correção de doses registradas pela Agenda antes desta versão: o horário
         # previsto foi gravado só como "08:00", sem data, e o painel Hoje e o portal
         # da família não as encontravam. A data vem do próprio momento do registro.
@@ -3468,6 +3507,151 @@ def cancelar_ocorrencia(ocorrencia_id):
             conn.commit()
     flash('Registro cancelado. Ele continua na lista, marcado.', 'sucesso')
     return redirect(voltar)
+
+
+# ============================================================================
+# GRAU DE DEPENDÊNCIA E CONTA DE CUIDADORES
+# ============================================================================
+# O grau é SEMPRE uma avaliação de gente: a equipe decide e o sistema guarda,
+# com autoria e histórico. Nada aqui deduz grau a partir de remédio, idade ou
+# diagnóstico, e a conta de cuidadores é só uma conta — ela não diz que a
+# casa está regular nem substitui a avaliação de quem fiscaliza.
+
+GRAUS_DEPENDENCIA = {
+    'I': 'Grau I — independente, mesmo usando equipamento de apoio',
+    'II': 'Grau II — depende de ajuda em até três atividades do dia a dia',
+    'III': 'Grau III — depende de ajuda em todas as atividades, ou tem '
+           'comprometimento cognitivo',
+}
+app.jinja_env.globals['GRAUS_DEPENDENCIA'] = GRAUS_DEPENDENCIA
+# Origem dos números que vêm preenchidos: art. 16, II da RDC 502/2021 da
+# Anvisa. A casa confirma ou muda; o sistema não afirma conformidade.
+PADRAO_POR_CUIDADOR = {'I': 20, 'II': 10, 'III': 6}
+
+
+def _parametros_equipe(conn, casa):
+    r = conn.execute('SELECT * FROM parametros_equipe WHERE casa_id = ?', (casa,)).fetchone()
+    if r:
+        return dict(r)
+    return {'casa_id': casa, 'por_cuidador_i': PADRAO_POR_CUIDADOR['I'],
+            'por_cuidador_ii': PADRAO_POR_CUIDADOR['II'],
+            'por_cuidador_iii': PADRAO_POR_CUIDADOR['III'],
+            'atualizado_em': None, 'atualizado_por': None}
+
+
+def _conta_equipe(conn, casa):
+    """Conta quantos residentes há em cada grau e quantos cuidadores saem
+    dessa conta. 'ou fração' significa arredondar para cima: 11 residentes de
+    grau II, a 10 por cuidador, dão 2."""
+    p = _parametros_equipe(conn, casa)
+    por_grau = {g: 0 for g in GRAUS_DEPENDENCIA}
+    sem_grau = 0
+    for r in conn.execute(
+            'SELECT grau_dependencia AS g, COUNT(*) AS n FROM pacientes '
+            'WHERE ativo = 1 AND casa_id = ? GROUP BY grau_dependencia', (casa,)).fetchall():
+        if r['g'] in por_grau:
+            por_grau[r['g']] = r['n']
+        else:
+            sem_grau += r['n']
+    razoes = {'I': p['por_cuidador_i'], 'II': p['por_cuidador_ii'], 'III': p['por_cuidador_iii']}
+    linhas = []
+    for g in GRAUS_DEPENDENCIA:
+        n, por = por_grau[g], razoes[g]
+        cuidadores = -(-n // por) if (n and por) else 0
+        linhas.append({'grau': g, 'residentes': n, 'por_cuidador': por, 'cuidadores': cuidadores})
+    return {'linhas': linhas, 'sem_grau': sem_grau,
+            'total_cuidadores': sum(l['cuidadores'] for l in linhas),
+            'parametros': p}
+
+
+@app.route('/equipe')
+@login_obrigatorio
+@apenas_equipe
+@exige('administrar_casa')
+def conta_equipe():
+    casa = casa_id_atual()
+    with get_db() as conn:
+        conta = _conta_equipe(conn, casa)
+        sem_grau = conn.execute(
+            'SELECT id, nome, quarto FROM pacientes WHERE ativo = 1 AND casa_id = ? '
+            'AND (grau_dependencia IS NULL OR grau_dependencia NOT IN (?,?,?)) '
+            'ORDER BY nome COLLATE NOCASE', (casa, 'I', 'II', 'III')).fetchall()
+    return render_template('equipe.html', conta=conta, sem_grau=sem_grau)
+
+
+@app.route('/equipe/parametros', methods=['POST'])
+@login_obrigatorio
+@apenas_equipe
+@exige('administrar_casa')
+def salvar_parametros_equipe():
+    """A casa confirma ou muda quantos residentes de cada grau um cuidador
+    atende na conta. O sistema guarda o que a casa decidiu, e quem decidiu."""
+    valores = {}
+    for chave, campo in (('I', 'por_cuidador_i'), ('II', 'por_cuidador_ii'),
+                         ('III', 'por_cuidador_iii')):
+        try:
+            n = int(request.form.get(campo, ''))
+        except ValueError:
+            n = 0
+        if n < 1 or n > 100:
+            flash(f'O número do grau {chave} precisa estar entre 1 e 100.', 'erro')
+            return redirect(url_for('conta_equipe'))
+        valores[campo] = n
+    with get_db() as conn:
+        conn.execute(
+            'INSERT INTO parametros_equipe (casa_id, por_cuidador_i, por_cuidador_ii, '
+            "por_cuidador_iii, atualizado_em, atualizado_por) "
+            "VALUES (?,?,?,?,datetime('now', 'localtime'),?) "
+            'ON CONFLICT(casa_id) DO UPDATE SET por_cuidador_i = excluded.por_cuidador_i, '
+            'por_cuidador_ii = excluded.por_cuidador_ii, '
+            'por_cuidador_iii = excluded.por_cuidador_iii, '
+            'atualizado_em = excluded.atualizado_em, atualizado_por = excluded.atualizado_por',
+            (casa_id_atual(), valores['por_cuidador_i'], valores['por_cuidador_ii'],
+             valores['por_cuidador_iii'], session.get('usuario_nome')))
+        registrar_historico(conn, 'mudou os parâmetros', 'equipe', casa_id_atual(), None,
+                            detalhe=f"I: {valores['por_cuidador_i']}, II: "
+                                    f"{valores['por_cuidador_ii']}, III: {valores['por_cuidador_iii']}")
+        conn.commit()
+    flash('Parâmetros da casa guardados.', 'sucesso')
+    return redirect(url_for('conta_equipe'))
+
+
+@app.route('/paciente/<int:paciente_id>/grau', methods=['GET', 'POST'])
+@login_obrigatorio
+@apenas_equipe
+@exige('editar_ficha_clinica')
+def avaliar_grau(paciente_id):
+    """Registra o grau de dependência avaliado pela equipe. Mudar o grau não
+    apaga o anterior: cada avaliação fica, com quem fez e quando."""
+    casa = casa_id_atual()
+    with get_db() as conn:
+        paciente = buscar_paciente_da_casa(conn, paciente_id)
+        if not paciente:
+            flash('Residente não encontrado.', 'erro')
+            return redirect(url_for('index'))
+        if request.method == 'POST':
+            grau = request.form.get('grau', '')
+            observacao = request.form.get('observacao', '').strip()[:500]
+            if grau not in GRAUS_DEPENDENCIA:
+                flash('Escolha o grau avaliado.', 'erro')
+                return redirect(url_for('avaliar_grau', paciente_id=paciente_id))
+            antes = paciente['grau_dependencia'] if 'grau_dependencia' in paciente.keys() else None
+            conn.execute('UPDATE pacientes SET grau_dependencia = ? WHERE id = ? AND casa_id = ?',
+                         (grau, paciente_id, casa))
+            conn.execute('INSERT INTO avaliacoes_grau (casa_id, paciente_id, grau_antes, '
+                         'grau_depois, observacao, quem_id, quem_nome) VALUES (?,?,?,?,?,?,?)',
+                         (casa, paciente_id, antes, grau, observacao or None,
+                          session.get('usuario_id'), session.get('usuario_nome')))
+            registrar_historico(conn, 'avaliou o grau de dependência', 'paciente', paciente_id,
+                                paciente_id, antes={'grau_dependencia': antes},
+                                detalhe=f'{antes or "sem grau"} → {grau}')
+            conn.commit()
+            flash(f'{paciente["nome"]}: grau {grau} registrado.', 'sucesso')
+            return redirect(url_for('detalhe_paciente', paciente_id=paciente_id))
+        avaliacoes = conn.execute(
+            'SELECT * FROM avaliacoes_grau WHERE paciente_id = ? AND casa_id = ? '
+            'ORDER BY datetime(quando) DESC LIMIT 20', (paciente_id, casa)).fetchall()
+    return render_template('grau_form.html', paciente=paciente, avaliacoes=avaliacoes)
 
 
 # ============================================================================
