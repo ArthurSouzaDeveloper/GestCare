@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% from "relatorios/_mes.html" import seletor_mes %}
+{% block titulo %}Ocorrências do mês{% endblock %}
+
+{% block conteudo %}
+{{ seletor_mes('relatorio_ocorrencias', mes, 'Ocorrências do mês',
+   validas|length ~ ' ocorrência' ~ ('s' if validas|length != 1 else '') ~ ' registrada' ~ ('s' if validas|length != 1 else '')) }}
+
+<div class="secao">
+  <h2 class="secao-titulo">Por gravidade</h2>
+  <ul class="med-lista">
+    {% for chave, texto in GRAVIDADES.items() %}
+    <li class="med-item"><div><strong>{{ texto }}</strong></div>
+      <div class="med-acoes"><span class="selo">{{ por_gravidade[chave] }}</span></div></li>
+    {% endfor %}
+  </ul>
+</div>
+
+<div class="secao">
+  <h2 class="secao-titulo">Por tipo</h2>
+  {% if por_tipo %}
+  <ul class="med-lista">
+    {% for tipo, quantos in por_tipo %}
+    <li class="med-item"><div><strong>{{ TIPOS_OCORRENCIA.get(tipo, tipo) }}</strong></div>
+      <div class="med-acoes"><span class="selo">{{ quantos }}</span></div></li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="txt-meta">Nenhuma ocorrência registrada neste mês.</p>
+  {% endif %}
+</div>
+
+<div class="secao">
+  <h2 class="secao-titulo">Notificação à vigilância</h2>
+  <p class="txt-meta">Queda com lesão. Quem notifica é a casa; aqui está o que foi registrado.</p>
+  <ul class="med-lista">
+    <li class="med-item"><div><strong>Devidas no mês</strong></div>
+      <div class="med-acoes"><span class="selo">{{ vigilancia_devida|length }}</span></div></li>
+    <li class="med-item"><div><strong>Ainda sem notificação registrada</strong></div>
+      <div class="med-acoes">
+        <span class="selo {{ 'selo-atencao' if vigilancia_pendente }}">{{ vigilancia_pendente|length }}</span>
+      </div></li>
+  </ul>
+</div>
+
+<div class="secao">
+  <h2 class="secao-titulo">Uma por uma</h2>
+  {% if validas %}
+  <ul class="med-lista">
+    {% for o in validas %}
+    <li class="med-item">
+      <div>
+        <strong>{{ TIPOS_OCORRENCIA.get(o.tipo, o.tipo) }}</strong>
+        <p class="med-instrucao">{{ o.paciente_nome }} · {{ o.ocorrido_em|data_br }}
+          às {{ o.ocorrido_em[11:16] }}{% if o.local %} · {{ o.local }}{% endif %}</p>
+        <p class="txt-meta">{{ o.descricao|truncate(140) }}</p>
+      </div>
+      <div class="med-acoes">
+        <a class="botao botao-secundario botao-pequeno"
+           href="{{ url_for('detalhe_ocorrencia', ocorrencia_id=o.id) }}">Ver</a>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="txt-meta">Nada registrado neste mês.</p>
+  {% endif %}
+</div>
+
+{% if canceladas %}
+<div class="secao">
+  <h2 class="secao-titulo">Canceladas <span class="contador">{{ canceladas|length }}</span></h2>
+  <p class="txt-meta">Ficam fora das contas acima, mas aparecem aqui para o número não mudar
+    sem explicação.</p>
+  <ul class="med-lista">
+    {% for o in canceladas %}
+    <li class="med-item"><div><strong>{{ TIPOS_OCORRENCIA.get(o.tipo, o.tipo) }}</strong>
+      <p class="txt-meta">{{ o.paciente_nome }} · {{ o.ocorrido_em|data_br }} · motivo: {{ o.cancelada_motivo }}</p></div></li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+{% endblock %}

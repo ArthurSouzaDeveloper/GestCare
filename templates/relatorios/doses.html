@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% from "relatorios/_mes.html" import seletor_mes %}
+{% block titulo %}Doses não administradas{% endblock %}
+
+{% block conteudo %}
+{{ seletor_mes('relatorio_doses', mes, 'Doses não administradas',
+   linhas|length ~ ' de ' ~ total_mes ~ ' doses registradas no mês') }}
+
+<div class="secao">
+  <p class="txt-meta">Isto é o que a equipe registrou como não administrado ou recusado, com o
+    motivo que ela escreveu. O relatório não procura dose que ninguém registrou: isso é outra
+    coisa, e quem mostra é o painel Hoje.</p>
+</div>
+
+<div class="secao">
+  <h2 class="secao-titulo">Por motivo</h2>
+  {% if por_motivo %}
+  <ul class="med-lista">
+    {% for motivo, quantos in por_motivo %}
+    <li class="med-item"><div><strong>{{ MOTIVOS_DOSE.get(motivo, 'Recusada' if motivo == 'recusada' else motivo) }}</strong></div>
+      <div class="med-acoes"><span class="selo">{{ quantos }}</span></div></li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="txt-meta">Nenhuma dose não administrada neste mês.</p>
+  {% endif %}
+</div>
+
+{% if por_residente %}
+<div class="secao">
+  <h2 class="secao-titulo">Por residente</h2>
+  <ul class="med-lista">
+    {% for nome, quantos in por_residente %}
+    <li class="med-item"><div><strong>{{ nome }}</strong></div>
+      <div class="med-acoes"><span class="selo">{{ quantos }}</span></div></li>
+    {% endfor %}
+  </ul>
+</div>
+
+<div class="secao">
+  <h2 class="secao-titulo">Uma por uma</h2>
+  <ul class="med-lista">
+    {% for l in linhas %}
+    <li class="med-item">
+      <div>
+        <strong>{{ l.medicamento }}{% if l.dosagem %} {{ l.dosagem }}{% endif %}</strong>
+        {% if l.resultado == 'recusada' %}<span class="selo">Recusada</span>
+        {% else %}<span class="selo selo-atencao">Não administrada</span>{% endif %}
+        <p class="med-instrucao">{{ l.paciente_nome }} · previsto para
+          {{ l.horario_previsto|data_br }} às {{ l.horario_previsto[11:16] }}</p>
+        <p class="txt-meta">{{ MOTIVOS_DOSE.get(l.motivo, l.motivo or 'Sem motivo escrito') }}
+          {% if l.administrado_por %} · registrado por {{ l.administrado_por }}{% endif %}</p>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block titulo %}Relatórios{% endblock %}
+
+{% block conteudo %}
+<div style="margin-bottom:1rem">
+  <h1 class="titulo-pagina">Relatórios</h1>
+  <p class="subtitulo" style="margin-bottom:0">Contas do que a equipe já registrou. Nenhum
+    relatório muda nada no sistema.</p>
+</div>
+
+<div class="secao">
+  <ul class="med-lista">
+    <li class="med-item">
+      <div>
+        <strong>Ocupação da casa</strong>
+        <p class="txt-meta">Quantos moram, quantos leitos há, quantos estão livres, quem entrou
+          e quem saiu no mês.</p>
+      </div>
+      <div class="med-acoes">
+        <a class="botao botao-secundario botao-pequeno"
+           href="{{ url_for('relatorio_ocupacao', mes=mes) }}">Abrir</a>
+      </div>
+    </li>
+    <li class="med-item">
+      <div>
+        <strong>Ocorrências do mês</strong>
+        <p class="txt-meta">Por tipo e por gravidade, com as quedas com lesão que a casa precisa
+          notificar à vigilância.</p>
+      </div>
+      <div class="med-acoes">
+        <a class="botao botao-secundario botao-pequeno"
+           href="{{ url_for('relatorio_ocorrencias', mes=mes) }}">Abrir</a>
+      </div>
+    </li>
+    <li class="med-item">
+      <div>
+        <strong>Doses não administradas</strong>
+        <p class="txt-meta">O que a equipe registrou como não administrado ou recusado no mês,
+          com o motivo escrito por ela.</p>
+      </div>
+      <div class="med-acoes">
+        <a class="botao botao-secundario botao-pequeno"
+           href="{{ url_for('relatorio_doses', mes=mes) }}">Abrir</a>
+      </div>
+    </li>
+  </ul>
+</div>
+{% endblock %}
