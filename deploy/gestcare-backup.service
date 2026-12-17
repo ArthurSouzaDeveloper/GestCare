@@ -1,0 +1,15 @@
+# Backup diário do GestCare. Instalado em /etc/systemd/system/.
+# Roda uma vez e termina; quem chama é o gestcare-backup.timer.
+[Unit]
+Description=Backup do banco do GestCare
+After=network.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/gestcare/Gest-o-digital-para-Lar-de-idosos
+# ATENÇÃO: o caminho do python abaixo é um exemplo. O bloco de instalação
+# (docs/seguranca-https-e-backup.md) descobre o python real do serviço gestcare com
+#   systemctl show gestcare -p ExecStart
+# e grava este arquivo já com o caminho certo.
+ExecStart=/opt/gestcare/venv/bin/python backup_banco.py --com-arquivos --manter 14
+# Se o backup falhar, a linha do erro fica no journal: journalctl -u gestcare-backup

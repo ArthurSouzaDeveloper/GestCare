@@ -7,3 +7,8 @@ vapid_private_key.pem
 venv/
 uploads/
 .pytest_cache/
+
+# Chave da criptografia dos dados sensíveis e backups locais:
+# nunca entram no repositório.
+chave_dados.key
+backup/

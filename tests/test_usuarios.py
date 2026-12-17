@@ -11,6 +11,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import app as gc  # noqa: E402
+import cripto  # noqa: E402
 
 CPF_OK = '529.982.247-25'  # CPF fictício, dígitos válidos
 
@@ -125,7 +126,10 @@ def test_editar_responsavel_vincula_paciente_e_cpf(cliente):
     post(cliente, '/usuarios/3/editar', **form_edicao(nome='Resp A', email='r@a', perfil='responsavel',
                                                       paciente_id='1', cpf='52998224725'))
     u = usuario(3)
-    assert (u['paciente_id'], u['cpf']) == (1, CPF_OK)
+    # O CPF é gravado cifrado: lido direto do arquivo vem como enc1:...
+    assert u['paciente_id'] == 1
+    assert u['cpf'].startswith(cripto.PREFIXO)
+    assert cripto.decifrar(u['cpf'], gc.DB_PATH) == CPF_OK
 
 
 def test_editar_recusa_paciente_de_outra_casa_cpf_invalido_e_superadmin(cliente):
